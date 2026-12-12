@@ -127,7 +127,7 @@ Arrows move and merge; they never fade in or out:
 - Light and dark themes follow the device.
 - **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Your own debts come first. Debts between other people are collapsed into one line.
-- "Mark as paid" is inside an opened payment, which also prevents accidental taps.
+- "Mark as paid" is the first thing inside an opened payment, above the explanation, and is scrolled into view. Needing to open the payment prevents accidental taps.
 
 ### Motion
 
@@ -135,6 +135,83 @@ Arrows move and merge; they never fade in or out:
 - Every animation can be interrupted or reversed, and none blocks input.
 - Motion explains a change; nothing moves just for decoration while idle.
 - With reduced motion turned on, changes are immediate.
+
+## Editing expenses
+
+Anyone in the party can edit any expense. The edit screen is the same as the add screen, filled in with what was saved.
+
+### The rule for numbers
+
+**The app never changes a number someone typed.** Every number on the screen is one of:
+
+- **Typed:** entered by a person, or loaded from a saved expense. Only a person can change it.
+- **Calculated:** worked out from the others, shown in a quieter style, and updated live. Typing in the field makes it typed; clearing it makes it calculated again.
+
+An empty field means "calculate this". A typed 0 means zero.
+
+If typed numbers do not add up, the app shows the difference, such as "₹200 left to assign", and turns off saving. It never spreads, scales or drops the difference on its own.
+
+### What follows what
+
+| Change | What happens | What must not happen |
+|---|---|---|
+| Total, split equally or by shares | Everyone's share is recalculated | |
+| Total, split by amounts | Typed amounts stay. People with an empty amount share the rest equally | Typed amounts scaled to fit |
+| Total, one payer | The payer's amount follows the total | |
+| Total, several payers | Typed payments stay. One empty payment takes the rest | Payments scaled to fit |
+| Remove someone with a typed amount | Their amount becomes unassigned | Their amount quietly given to others who have typed amounts |
+| Add or remove an item | The total is recalculated | A typed total kept alongside items |
+| Remove the last person sharing an item | The item is marked as shared by nobody and saving is off | The item split between everyone |
+| Split method | The subtotal, discount and tax carry over. New fields start as calculated. Switching back before saving restores what was there | The total after tax used as the new subtotal, which would charge tax twice |
+| Discount or tax | A percentage stays a percentage and a fixed amount stays fixed, with the other shown beside it | One converted into the other |
+| Currency | The digits stay the same: 12.50 USD becomes 12.50 INR. If the new currency has fewer decimals, ask for a corrected amount | Amounts converted or rounded |
+| Payer | Only the payer changes | The split changing with it |
+
+When every amount has been typed and the total no longer matches, offer two buttons that state their result: "Make the total ₹1,200" and "Adjust everyone in proportion". Show the new amounts before applying the second.
+
+### Filling in saved expenses
+
+- Every saved split amount and payment counts as typed, except a single payer's, which always follows the total.
+- An expense keeps its own exchange rate. If the party's rate has since changed, show "Party rate is now 84.10" with a button to use it. Changing to a different currency fills in the party's rate for that currency.
+- The people in the split are exactly those saved. Someone who joined later is never added, even if the split was "everyone".
+- The date and payer stay as saved. Today and "you" are defaults for new expenses only.
+- Duplicating makes a new expense with today's date and the party's current rate. Everything else is copied, including the payer.
+
+### Typing numbers
+
+- Show the full amount with separators while typing, so an extra zero is easy to notice.
+- Accept pasted amounts with separators or a currency symbol. If the meaning is unclear, such as "1.500", ask rather than guess.
+- Allow only as many decimals as the currency has. Reject extra digits; do not round.
+- Scrolling over a field, or moving out of it, never changes its value.
+
+### Common mistakes
+
+| Mistake | Fix |
+|---|---|
+| Wrong amount, or an extra zero | Edit the total |
+| Wrong person paid, or several people paid | Change the payer or add another |
+| Someone missing, or wrongly included | Tap them in or out of the split |
+| Should not have been equal | Change the split method; the total stays |
+| Forgot tax or discount | Add it; it applies to the whole bill |
+| Wrong item price, or wrong people on an item | Edit that item only |
+| Wrong currency or rate | Change either on its own |
+| Wrong title, date or notes | Edit; balances are untouched |
+| Entered twice | Delete one. Warn when adding an expense with the same title, amount and date as another |
+| Deleted by accident | Undo straight away, or restore it within 30 days |
+| Edited by accident | Undo straight away, or restore an earlier version from the activity log |
+| Payment marked as paid by accident | Undo the payment; the debts it cleared come back |
+| Payment recorded with the wrong amount | Edit it; the debts it clears are worked out again as if it were new |
+
+### Saving
+
+- Before saving an edit that changes balances, show the effect in one line, such as "Your share goes from ₹500 to ₹600". Open it to see everyone's.
+- Recorded payments never change because an expense did. If the edit affects a debt that was already paid, say so: "Leo already paid this. Sam will owe Leo ₹200."
+- Save only when something has changed.
+- If someone else saved first, keep the draft and show the fields that differ, with both values. Never combine numbers from two versions automatically.
+- Keep an unsaved draft on the device if the app is closed or goes offline. Reopening it checks for a newer version first.
+- Each edit adds the old and new values to the activity log. Restoring writes a new version and does not erase history.
+
+These rules belong in a form module with no user interface, tested separately like the money module. Key tests: no action changes a typed number, opening and saving without changes gives an identical expense, and whatever the screen shows is what gets saved.
 
 ## Main UX targets
 
