@@ -13,12 +13,13 @@
   import { joinNames, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
   import type { Party } from '../lib/party/party.svelte';
+  import KindSwitch from './KindSwitch.svelte';
   import AmountInput from './AmountInput.svelte';
   import Marble from './Marble.svelte';
   import MemberStrip from './MemberStrip.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { party, start, opened, resumed = false, tint, onclose, onsaved }: {
+  let { party, start, opened, resumed = false, tint, instant = false, onswitch, onclose, onsaved }: {
     party: Party;
     start: Draft;
     /** The saved expense being edited, or undefined for a new one. */
@@ -26,6 +27,9 @@
     /** True if the draft was recovered, so closing must ask even if untouched. */
     resumed?: boolean;
     tint: string;
+    instant?: boolean;
+    /** Goes to recording a payment instead. Gets the draft if anything was typed. */
+    onswitch?: ((draft: Draft | null) => void) | undefined;
     onclose: () => void;
     onsaved: (expense: SavedExpense, previous: SavedExpense | undefined) => void;
   } = $props();
@@ -231,7 +235,9 @@
   {@render error(badField(kind))}
 {/snippet}
 
-<Sheet title={before ? 'Edit expense' : 'New expense'} {tint} onclose={close}>
+{#snippet kinds()}<KindSwitch kind="expense" onswitch={() => onswitch?.(touched ? draft : null)} />{/snippet}
+
+<Sheet title={before ? 'Edit expense' : 'New expense'} heading={onswitch && kinds} {instant} {tint} onclose={close}>
   {#if theirs}
     <p>Someone changed this expense while you were editing it. Nothing has been saved yet.</p>
     {#each differences as [label, mine, other] (label)}

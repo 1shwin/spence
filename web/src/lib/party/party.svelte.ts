@@ -21,6 +21,8 @@ export const today = () => {
 };
 
 const byColour = (a: Member, b: Member) => a.colour - b.colour || (a.id < b.id ? -1 : 1);
+export const newestFirst = (a: { date: string; created: number }, b: { date: string; created: number }) =>
+  b.date.localeCompare(a.date) || b.created - a.created;
 const isConflict = (error: unknown): error is ApiError => error instanceof ApiError && error.failure === 'conflict';
 
 export class Party {
@@ -41,12 +43,12 @@ export class Party {
   expenses = $derived(
     this.#live
       .flatMap((entry) => (entry.type === 'expense' ? [entry.expense] : []))
-      .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created),
+      .sort(newestFirst),
   );
   settlements = $derived(
     this.#live
       .flatMap((entry) => (entry.type === 'settlement' ? [entry.settlement] : []))
-      .sort((a, b) => b.created - a.created),
+      .sort(newestFirst),
   );
   deleted = $derived([...this.#entries.values()].filter((stored) => stored.deleted).map((stored) => stored.entry));
   /** The currency cannot change once amounts depend on it. */
@@ -162,13 +164,27 @@ export class Party {
       if (JSON.stringify(current) !== JSON.stringify(opened)) throw new ApiError('conflict');
     }
     const { from, to, amount, date } = payment;
+    const same = opened?.payment;
+    if (opened && same && same.from === from && same.to === to && same.amountPaid === amount) {
+      const moved = { ...opened, date };
+      await this.restorePayment(moved);
+      return moved;
+    }
+    // Paying exactly what was suggested also settles any difference from rounding.
+    const planned = opened ? undefined : this.planned(from, to);
+    const exact = planned?.amountPaid === amount ? planned : undefined;
     const settlement: SavedSettlement = {
       id: opened?.id ?? newId(), created: opened?.created ?? Date.now(), date,
-      payment: { from, to, amountPaid: amount, amountCleared: amount },
-      clears: clearsForPayment(this.debtsWithout(opened?.id), from, to, amount),
+      payment: { from, to, amountPaid: amount, amountCleared: exact?.amountCleared ?? amount },
+      clears: exact?.clears ?? clearsForPayment(this.debtsWithout(opened?.id), from, to, amount),
     };
     await this.restorePayment(settlement);
     return settlement;
+  }
+
+  /** The suggested payment between two people, if there is one. */
+  planned(from: MemberId, to: MemberId) {
+    return this.plan.payments.find((payment) => payment.from === from && payment.to === to);
   }
 
   /** Puts back an earlier version of a payment, exactly as it was. */

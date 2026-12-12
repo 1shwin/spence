@@ -126,8 +126,10 @@ Arrows move and merge; they never fade in or out:
 - One font, Figtree, served by Spence itself.
 - Light and dark themes follow the device.
 - **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
-- Your own debts come first. Debts between other people are collapsed into one line.
-- "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and stays available in the list of past payments.
+- Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
+- The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for the expense.
+- You come first. Suggested payments between other people are collapsed into one line.
+- "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
 - The add button is in your own colour.
 - **No hidden gestures.** Every action has a visible button. Swiping was considered and left out: it has to be taught, clashes with scrolling and the iPhone's back swipe, and is easy to do by accident. It can be added later as a shortcut if buttons prove too slow.
 
@@ -201,8 +203,8 @@ When every amount has been typed and the total no longer matches, offer two butt
 | Entered twice | Delete one. Warn when adding an expense with the same title, amount and date as another |
 | Deleted by accident | Undo straight away, or restore it within 30 days |
 | Edited by accident | Undo straight away, or restore an earlier version from the activity log |
-| Payment marked as paid by accident | Undo the payment; the debts it cleared come back |
-| Payment recorded with the wrong amount | Edit it; the debts it clears are worked out again as if it were new |
+| Payment marked as paid by accident | Undo it, or delete it from History; the debts it cleared come back |
+| Payment recorded with the wrong amount | Edit it; the debts it clears are worked out again as if it were new. Changing only the date leaves them alone |
 
 ### Saving
 

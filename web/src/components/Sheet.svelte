@@ -4,15 +4,22 @@
   import { prefersReducedMotion } from 'svelte/motion';
 
   /** A full-screen panel that grows out of a point near the bottom or top. */
-  let { title, from = 'bottom', tint, onclose, children }: {
+  let { title, from = 'bottom', tint, instant = false, heading, onclose, children }: {
     title: string;
     from?: 'bottom' | 'top';
     /** Colour the panel starts as, so that it seems to be the button growing. */
     tint: string;
+    /** Skips the animation, for when one panel replaces another. */
+    instant?: boolean;
+    /** Shown in place of the title. */
+    heading?: Snippet | undefined;
     onclose: () => void;
     children: Snippet;
   } = $props();
 
+  // Read once: the parent's values may be gone while the panel is closing.
+  // svelte-ignore state_referenced_locally
+  const start = tint;
   let dialog: HTMLDialogElement;
 
   $effect(() => {
@@ -24,10 +31,10 @@
   function reveal(_: Element) {
     const centre = from === 'bottom' ? '50% calc(100% - 51px - env(safe-area-inset-bottom))' : 'calc(100% - 42px) 40px';
     return {
-      duration: prefersReducedMotion.current ? 0 : 380,
+      duration: instant || prefersReducedMotion.current ? 0 : 380,
       easing: cubicInOut,
       css: (t: number) =>
-        `clip-path: circle(${t * 130}% at ${centre}); background-color: color-mix(in srgb, var(--ink) ${Math.min(100, t * 160)}%, ${tint})`,
+        `clip-path: circle(${t * 130}% at ${centre}); background-color: color-mix(in srgb, var(--ink) ${Math.min(100, t * 160)}%, ${start})`,
     };
   }
 </script>
@@ -39,7 +46,7 @@
   oncancel={(event) => { event.preventDefault(); onclose(); }}
 >
   <div class="inner">
-    <header><h2>{title}</h2><button class="link" onclick={onclose}>Close</button></header>
+    <header>{#if heading}{@render heading()}{:else}<h2>{title}</h2>{/if}<button class="link" onclick={onclose}>Close</button></header>
     {@render children()}
   </div>
 </dialog>

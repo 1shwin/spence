@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import { prefersReducedMotion } from 'svelte/motion';
   import { formatMoney } from '../lib/form/amount';
   import {
-    breakDownExpense, calculateBill, paymentRoutes, type Debt, type PlannedPayment, type Route, type SourcedDebt,
+    breakDownExpense, calculateBill, paymentRoutes, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
   } from '../lib/money';
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { joinNames as list, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
@@ -15,7 +16,7 @@
   import { failureText } from '../lib/party/api';
   import { colourOf, css, textOn } from '../lib/party/colours';
   import { newId } from '../lib/party/ids';
-  import { Party, today } from '../lib/party/party.svelte';
+  import { newestFirst, Party, today } from '../lib/party/party.svelte';
   import ExpenseSheet from './ExpenseSheet.svelte';
   import Graph from './Graph.svelte';
   import Join from './Join.svelte';
@@ -31,15 +32,20 @@
   // svelte-ignore state_referenced_locally
   const party = new Party(id, secret);
 
-  type Tab = 'expenses' | 'debts' | 'plan';
-  const tabs: [Tab, string][] = [['expenses', 'Expenses'], ['debts', 'Debts'], ['plan', 'Settle up']];
-  let tab = $state<Tab>('expenses');
+  type Tab = 'history' | 'balances' | 'plan';
+  const tabs: [Tab, string][] = [['history', 'History'], ['balances', 'Balances'], ['plan', 'Settle up']];
+  let tab = $state<Tab>('history');
   let focus = $state<string | null>(null);
   /** The row showing its explanation. */
   let open = $state<string | null>(null);
+  /** The debt showing its expenses, within an opened balance. */
+  let openDebt = $state<string | null>(null);
   let showOthers = $state(false);
   let sheet = $state.raw<{ draft: Draft; opened: SavedExpense | undefined; resumed?: boolean } | null>(null);
   let paymentSheet = $state.raw<{ opened: SavedSettlement | undefined } | null>(null);
+  /** A new expense set aside while recording a payment. */
+  let parked = $state.raw<Draft | null>(null);
+  let switching = $state(false);
   let panel = $state<'people' | 'settings' | null>(null);
   let query = $state('');
   let toast = $state.raw<{ text: string; action?: string; run?: () => unknown } | null>(null);
@@ -59,11 +65,11 @@
     member === party.me ? (start ? 'You' : 'you') : party.member(member).name;
 
   /** Says which debts a payment clears, such as "Through Sam: You owe Sam, Sam owes Priya". */
-  function explain({ people }: Route): string {
+  function explain({ people }: Route, past = false): string {
     const steps = people.slice(1).map((to, i) =>
-      `${name(people[i]!, i === 0)} ${people[i] === party.me ? 'owe' : 'owes'} ${name(to)}`);
+      `${name(people[i]!, i === 0)} ${past ? 'owed' : people[i] === party.me ? 'owe' : 'owes'} ${name(to)}`);
     const between = people.slice(1, -1).map((member) => name(member));
-    return between.length ? `Through ${list(between)}: ${steps.join(', ')}` : `${steps[0]} directly`;
+    return between.length ? `Through ${list(between)}: ${steps.join(', ')}` : past ? `Directly to ${name(people.at(-1)!)}` : `${steps[0]} directly`;
   }
 
   const marble = (member: string) => {
@@ -73,34 +79,65 @@
 
   const involves = (debt: { from: string; to: string }) => debt.from === who || debt.to === who;
   const total = (expense: SavedExpense) => formatMoney(calculateBill(expense).total, expense.currency);
-  const titleOf = (recordId: string) => party.expenses.find((expense) => expense.id === recordId)?.title || 'Expense';
+  function sourceName({ recordId, type }: DebtSource): string {
+    if (type === 'expense') return party.expenses.find((expense) => expense.id === recordId)?.title || 'Expense';
+    const settlement = party.settlements.find((other) => other.id === recordId);
+    return settlement ? settlementName(settlement) : 'Payment';
+  }
+  const settlementName = ({ payment }: SavedSettlement) =>
+    payment ? `${name(payment.from, true)} paid ${name(payment.to)}` : 'Debts cancelled out';
 
+  type Item = { id: string; date: string; created: number } &
+    ({ expense: SavedExpense; settlement?: undefined } | { settlement: SavedSettlement; expense?: undefined });
+
+  const has = (text: string, words: string[]) => words.every((word) => text.toLowerCase().includes(word));
   const matches = (expense: SavedExpense, words: string[]) => {
     const payers = expense.payers.map((payer) => name(payer.member));
     const items = expense.split.method === 'itemised' ? expense.split.items.map((item) => item.name) : [];
-    const text = [expense.title, expense.notes, total(expense), total(expense).replaceAll(',', ''), ...payers, ...items].join(' ').toLowerCase();
-    return words.every((word) => text.includes(word));
+    const text = [expense.title, expense.notes, total(expense), total(expense).replaceAll(',', ''), ...payers, ...items].join(' ');
+    return has(text, words);
   };
   const searching = $derived(query.trim() !== '');
-  const expenses = $derived.by(() => {
+  const items = $derived.by((): Item[] => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return party.expenses.filter((expense) =>
+    const expenses = party.expenses.filter((expense) =>
       (!focus || expense.payers.some((payer) => payer.member === focus) || peopleIn(expense).includes(focus)) &&
       matches(expense, words));
+    const settlements = party.settlements.filter((settlement) => {
+      const { payment, clears } = settlement;
+      const paid = payment ? money(payment.amountPaid) : '';
+      return (!focus || (payment ? [payment] : clears).some(involves)) &&
+        has(`payment ${settlementName(settlement)} ${paid} ${paid.replaceAll(',', '')}`, words);
+    });
+    const entry = <T extends { id: string; date: string; created: number }>({ id, date, created }: T) => ({ id, date, created });
+    return [
+      ...expenses.map((expense) => ({ ...entry(expense), expense })),
+      ...settlements.map((settlement) => ({ ...entry(settlement), settlement })),
+    ].sort(newestFirst);
   });
   const dayOf = (date: string) =>
     date === today() ? 'Today' : new Date(`${date}T00:00`).toLocaleDateString(undefined, {
       day: 'numeric', month: 'long', ...(date.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }),
     });
-  const payments = $derived(party.settlements.filter((settlement) =>
-    settlement.payment && (!focus || involves(settlement.payment))));
-  const debts = $derived({ mine: party.debts.filter(involves), others: focus ? [] : party.debts.filter((d) => !involves(d)) });
+  const people = $derived(ordered
+    .filter((member) => !focus || member.id === focus)
+    .map((member) => ({
+      ...member,
+      net: party.balances.get(member.id) ?? 0,
+      debts: party.debts.filter((debt) => debt.from === member.id || debt.to === member.id),
+    })));
+  const unsettled = $derived(people.filter((person) => person.debts.length));
+  const settledPeople = $derived(people.filter((person) => !person.debts.length));
   const plan = $derived({
     mine: party.plan.payments.filter(involves), others: focus ? [] : party.plan.payments.filter((p) => !involves(p)),
   });
 
   const highlight = $derived.by((): Scene['highlight'] => {
+    if (openDebt) return { arrow: openDebt };
     if (open?.startsWith('arrow:')) return { arrow: open.slice(6) };
+    if (open?.startsWith('person:')) return { people: [open.slice(7)], arrowsOf: open.slice(7) };
+    const payment = open && party.settlements.find((s) => s.id === open)?.payment;
+    if (payment) return { people: [payment.from, payment.to] };
     const expense = open && party.expenses.find((e) => e.id === open);
     if (expense) return { people: [...expense.payers.map((payer) => payer.member), ...peopleIn(expense)] };
     return focus ? { people: [focus], arrowsOf: focus } : null;
@@ -164,7 +201,15 @@
     run?.();
   }
 
-  const toggle = (row: string) => (open = open === row ? null : row);
+  function toggle(row: string) {
+    open = open === row ? null : row;
+    openDebt = null;
+  }
+  function togglePerson(member: string) {
+    // Choosing someone in the graph already opens their balance.
+    if (focus) focus = open = openDebt = null;
+    else toggle(`person:${member}`);
+  }
 
   /** Scrolls an opened explanation clear of the plus button and any message. */
   function reveal(info: HTMLElement) {
@@ -177,23 +222,33 @@
   }
   function select(next: Tab) {
     tab = next;
-    open = null;
+    open = openDebt = null;
     if (listBox) listBox.scrollTop = 0;
   }
   function look(member: string) {
     focus = focus === member ? null : member;
-    open = null;
+    open = openDebt = null;
     graph?.bump(member);
   }
 
   function add() {
     sheet = {
-      draft: newDraft({
+      resumed: parked !== null,
+      draft: parked ?? newDraft({
         id: newId(), created: Date.now(), date: today(), currency: party.info.currency,
         payer: party.me, members: party.members.map((member) => member.id),
       }),
       opened: undefined,
     };
+    parked = null;
+  }
+
+  /** Swaps one panel for the other in place, keeping any expense being written. */
+  async function swap(change: () => void) {
+    switching = true;
+    change();
+    await tick();
+    switching = false;
   }
 
   function edit(expense: SavedExpense) {
@@ -209,7 +264,7 @@
     sheet = null;
     query = '';
     focus = open = null;
-    tab = 'expenses';
+    tab = 'history';
     say(previous ? 'Changes saved' : 'Expense added', () =>
       previous ? party.saveExpense(previous, expense) : party.setDeleted(expense.id, true));
   }
@@ -236,7 +291,10 @@
 
   function savedPayment(payment: SavedSettlement, previous: SavedSettlement | undefined) {
     paymentSheet = null;
-    say(previous ? 'Payment changed' : 'Payment recorded', () =>
+    query = '';
+    focus = open = null;
+    tab = 'history';
+    say(previous ? 'Payment changed' : 'Payment added', () =>
       previous ? party.restorePayment(previous) : party.setDeleted(payment.id, true));
   }
 
@@ -254,17 +312,39 @@
 <svelte:head><title>{party.info.name ? `${party.info.name} · Spence` : 'Spence'}</title></svelte:head>
 
 {#snippet debtRow(debt: SourcedDebt)}
-  {@const key = `arrow:${arrowKey(debt.from, debt.to)}`}
-  <button class="row" aria-expanded={open === key} onclick={() => toggle(key)}>
-    <Marble {...marble(debt.from === who ? debt.to : debt.from)} />
+  {@const key = arrowKey(debt.from, debt.to)}
+  <button class="row debt" aria-expanded={openDebt === key} onclick={() => (openDebt = openDebt === key ? null : key)}>
     <span>{name(debt.from, true)} {debt.from === party.me ? 'owe' : 'owes'} {name(debt.to)}</span>
     <em>{money(debt.amount)}</em>
   </button>
-  {#if open === key}
-    <div class="info" transition:slide={moving} {@attach reveal}>
+  {#if openDebt === key}
+    <div class="sources" transition:slide={moving} {@attach reveal}>
       {#each debt.sources as source (source.recordId)}
-        <p><span>{source.type === 'expense' ? titleOf(source.recordId) : 'Earlier payment'}</span><span>{money(source.amount)}</span></p>
+        <p><span>{sourceName(source)}</span><span>{money(source.amount)}</span></p>
       {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet settlementRow(settlement: SavedSettlement)}
+  {@const payment = settlement.payment}
+  {@const routes = payment ? paymentRoutes({ ...payment, clears: settlement.clears }) : []}
+  <button class="row payment" aria-expanded={open === settlement.id} onclick={() => toggle(settlement.id)}>
+    <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
+    <span>{settlementName(settlement)}</span>
+    {#if payment}<em>{money(payment.amountPaid)}</em>{/if}
+  </button>
+  {#if open === settlement.id}
+    <div class="info" transition:slide={moving} {@attach reveal}>
+      {#if !payment}
+        <p>{list(settlement.clears.map((debt, i) => name(debt.from, i === 0)))} owed each other {money(settlement.clears[0]!.amount)} in a circle.</p>
+      {:else if routes.some((route) => route.people.length > 2)}
+        {#each routes as route (route.people.join())}<p><span>{explain(route, true)}</span><span>{money(route.amount)}</span></p>{/each}
+      {/if}
+      <div class="actions">
+        {#if payment}<button class="quiet" onclick={() => (paymentSheet = { opened: settlement })}>Edit</button>{/if}
+        <button class="quiet" onclick={() => remove(settlement.id, payment ? 'Payment deleted' : 'Debts put back')}>{payment ? 'Delete' : 'Undo'}</button>
+      </div>
     </div>
   {/if}
 {/snippet}
@@ -348,72 +428,85 @@
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
-      {#if tab === 'expenses'}
-        {#if party.expenses.length > 5 || searching}
-          <input class="search" type="search" placeholder="Search" aria-label="Search expenses" autocomplete="off" bind:value={query} />
+      {#if tab === 'history'}
+        {#if party.expenses.length + party.settlements.length > 5 || searching}
+          <input class="search" type="search" placeholder="Search" aria-label="Search history" autocomplete="off" bind:value={query} />
         {/if}
-        {#each expenses as expense, i (expense.id)}
+        {#each items as { id: key, date, expense, settlement }, i (key)}
           <div transition:slide={moving} animate:flip={moving}>
-            {#if expense.date !== expenses[i - 1]?.date}<h3>{dayOf(expense.date)}</h3>{/if}
-            <button class="row" aria-expanded={open === expense.id} onclick={() => toggle(expense.id)}>
-              <Marble {...marble(expense.payers[0]!.member)} />
-              <span>{expense.title || 'Expense'}</span>
-              <em>{total(expense)}</em>
-            </button>
-            {#if open === expense.id}
-              {@const among = peopleIn(expense)}
-              {@const inCurrency = (amount: number) => formatMoney(amount, expense.currency)}
-              <div class="info" transition:slide={moving} {@attach reveal}>
-                <p>
-                  {expense.payers.length === 1
-                    ? `${name(expense.payers[0]!.member, true)} paid.`
-                    : `${list(expense.payers.map((payer, n) => `${name(payer.member, n === 0)} paid ${inCurrency(payer.amount)}`))}.`}
-                  {#if expense.split.method === 'equal'}
-                    Split equally between {among.length === party.members.length ? 'everyone' : list(among.map((p) => name(p)))}.
-                  {/if}
-                  {#if expense.rate}Counted at {expense.rate} {party.info.currency.code} for 1 {expense.currency.code}.{/if}
-                </p>
-                {#if expense.split.method === 'itemised'}
-                  {#each expense.split.items as item, n (n)}
-                    <p><span>{item.name || 'Item'}, {item.sharedBy.length === party.members.length ? 'everyone' : list(item.sharedBy.map((s) => name(s.member)))}</span><span>{inCurrency(item.amount)}</span></p>
-                  {/each}
-                {/if}
-                {#if expense.discount}<p><span>Discount</span><span>{percentOrAmount(expense.discount, expense.currency)}</span></p>{/if}
-                {#if expense.tax}<p><span>Tax or service</span><span>{percentOrAmount(expense.tax, expense.currency)}</span></p>{/if}
-                {#if expense.split.method !== 'equal'}
-                  <div class="shares">
-                    {#each sharesOf(expense, party.info.currency, party.info.rounding) as [member, share] (member)}
-                      <p><span>{name(member, true)}</span><span>{inCurrency(share)}</span></p>
+            {#if date !== items[i - 1]?.date}<h3>{dayOf(date)}</h3>{/if}
+            {#if settlement}{@render settlementRow(settlement)}{:else if expense}
+              <button class="row" aria-expanded={open === expense.id} onclick={() => toggle(expense.id)}>
+                <Marble {...marble(expense.payers[0]!.member)} />
+                <span>{expense.title || 'Expense'}</span>
+                <em>{total(expense)}</em>
+              </button>
+              {#if open === expense.id}
+                {@const among = peopleIn(expense)}
+                {@const inCurrency = (amount: number) => formatMoney(amount, expense.currency)}
+                <div class="info" transition:slide={moving} {@attach reveal}>
+                  <p>
+                    {expense.payers.length === 1
+                      ? `${name(expense.payers[0]!.member, true)} paid.`
+                      : `${list(expense.payers.map((payer, n) => `${name(payer.member, n === 0)} paid ${inCurrency(payer.amount)}`))}.`}
+                    {#if expense.split.method === 'equal'}
+                      Split equally between {among.length === party.members.length ? 'everyone' : list(among.map((p) => name(p)))}.
+                    {/if}
+                    {#if expense.rate}Counted at {expense.rate} {party.info.currency.code} for 1 {expense.currency.code}.{/if}
+                  </p>
+                  {#if expense.split.method === 'itemised'}
+                    {#each expense.split.items as item, n (n)}
+                      <p><span>{item.name || 'Item'}, {item.sharedBy.length === party.members.length ? 'everyone' : list(item.sharedBy.map((s) => name(s.member)))}</span><span>{inCurrency(item.amount)}</span></p>
                     {/each}
+                  {/if}
+                  {#if expense.discount}<p><span>Discount</span><span>{percentOrAmount(expense.discount, expense.currency)}</span></p>{/if}
+                  {#if expense.tax}<p><span>Tax or service</span><span>{percentOrAmount(expense.tax, expense.currency)}</span></p>{/if}
+                  {#if expense.split.method !== 'equal'}
+                    <div class="shares">
+                      {#each sharesOf(expense, party.info.currency, party.info.rounding) as [member, share] (member)}
+                        <p><span>{name(member, true)}</span><span>{inCurrency(share)}</span></p>
+                      {/each}
+                    </div>
+                  {/if}
+                  {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
+                  <div class="actions">
+                    <button class="quiet" onclick={() => edit(expense)}>Edit</button>
+                    <button class="quiet" onclick={() => duplicate(expense)}>Duplicate</button>
+                    <button class="quiet" onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
                   </div>
-                {/if}
-                {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
-                <div class="actions">
-                  <button class="quiet" onclick={() => edit(expense)}>Edit</button>
-                  <button class="quiet" onclick={() => duplicate(expense)}>Duplicate</button>
-                  <button class="quiet" onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
                 </div>
-              </div>
+              {/if}
             {/if}
           </div>
         {:else}
           <p class="empty dim">{searching ? 'Nothing found.' : focus ? `Nothing with ${name(focus)} yet.` : 'Add your first expense with the plus button.'}</p>
         {/each}
-      {:else if tab === 'debts'}
-        {#each debts.mine as debt (arrowKey(debt.from, debt.to))}
-          <div transition:slide={moving} animate:flip={moving}>{@render debtRow(debt)}</div>
+      {:else if tab === 'balances'}
+        {#each unsettled as person (person.id)}
+          {@const shown = focus === person.id || open === `person:${person.id}`}
+          <div transition:slide={moving} animate:flip={moving}>
+            <button class="row" aria-expanded={shown} onclick={() => togglePerson(person.id)}>
+              <Marble name={person.name} colour={person.colour} />
+              <span>
+                {name(person.id, true)}
+                {person.net < 0 ? (person.id === party.me ? 'owe' : 'owes')
+                  : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed' : 'even'}`}
+              </span>
+              <em>{money(Math.abs(person.net))}</em>
+            </button>
+            {#if shown}
+              <div class="info" transition:slide={moving} {@attach reveal}>
+                {#each person.debts as debt (arrowKey(debt.from, debt.to))}{@render debtRow(debt)}{/each}
+              </div>
+            {/if}
+          </div>
         {/each}
-        {#if debts.others.length}
-          {@const shown = showOthers || !debts.mine.length}
-          {#if debts.mine.length}{@render othersToggle(debts.others.length, shown)}{/if}
-          {#if shown}
-            {#each debts.others as debt (arrowKey(debt.from, debt.to))}
-              <div transition:slide={moving} animate:flip={moving}>{@render debtRow(debt)}</div>
-            {/each}
-          {/if}
-        {/if}
-        {#if !debts.mine.length && !debts.others.length}
-          <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'are' : 'is'} settled.` : 'Nobody owes anybody anything.'}</p>
+        {#if settledPeople.length}
+          <p class="empty dim">
+            {#if !party.debts.length}Nobody owes anybody anything.
+            {:else}{list(settledPeople.map((person, i) => name(person.id, i === 0)))}
+              {settledPeople.length > 1 || settledPeople[0]!.id === party.me ? 'are' : 'is'} settled.{/if}
+          </p>
         {/if}
       {:else}
         {#each plan.mine as payment (arrowKey(payment.from, payment.to))}
@@ -439,27 +532,11 @@
         {#if !plan.mine.length && !plan.others.length && (focus || !party.plan.loops.length)}
           <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'have' : 'has'} nothing to settle.` : 'Nobody owes anybody anything.'}</p>
         {/if}
-        {#if party.members.length > 1}
-          <div class="actions">
-            <button class="quiet" onclick={() => (paymentSheet = { opened: undefined })}>Other payment</button>
-            {#if party.plan.payments.length}<button class="quiet" onclick={shareSummary}>Share summary</button>{/if}
-          </div>
+        {#if party.plan.payments.length}
+          <div class="actions"><button class="quiet" onclick={shareSummary}>Share summary</button></div>
         {/if}
-        {#if payments.length}
-          <h2>Paid</h2>
-          {#each payments as settlement (settlement.id)}
-            {@const payment = settlement.payment!}
-            <div class="split done" transition:slide={moving} animate:flip={moving}>
-              <button class="row" aria-label="Edit payment from {name(payment.from)} to {name(payment.to)}, {money(payment.amountPaid)}"
-                onclick={() => (paymentSheet = { opened: settlement })}>
-                <Marble {...marble(payment.from)} />
-                <span>{name(payment.from, true)} paid {name(payment.to)}</span>
-                <em>{money(payment.amountPaid)}</em>
-              </button>
-              <button class="paid" aria-label="Undo payment from {name(payment.from)} to {name(payment.to)}"
-                onclick={() => remove(settlement.id, 'Payment undone')}>Undo</button>
-            </div>
-          {/each}
+        {#if party.settlements.length}
+          <button class="more past" onclick={() => { select('history'); query = 'payment'; }}>See past payments</button>
         {/if}
       {/if}
     </div>
@@ -470,15 +547,20 @@
           <span>{toast.text}</span>{#if toast.action}<button onclick={act}>{toast.action}</button>{/if}
         </div>
       {/if}
-      <button class="add" aria-label="Add expense" style:background={css(me)} style:color={textOn(me)} onclick={add}></button>
+      <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={add}></button>
     </div>
   </main>
 
   {#if sheet}
-    <ExpenseSheet {party} start={sheet.draft} opened={sheet.opened} resumed={sheet.resumed ?? false} tint={css(me)} onclose={() => (sheet = null)} onsaved={saved} />
+    <ExpenseSheet {party} start={sheet.draft} opened={sheet.opened} resumed={sheet.resumed ?? false} tint={css(me)} instant={switching}
+      onswitch={sheet.opened || party.members.length < 2 ? undefined
+        : (draft) => swap(() => { parked = draft; sheet = null; paymentSheet = { opened: undefined }; })}
+      onclose={() => (sheet = null)} onsaved={saved} />
   {/if}
   {#if paymentSheet}
-    <PaymentSheet {party} opened={paymentSheet.opened} tint="var(--fill)" onclose={() => (paymentSheet = null)} onsaved={savedPayment} />
+    <PaymentSheet {party} opened={paymentSheet.opened} tint={paymentSheet.opened ? 'var(--fill)' : css(me)} instant={switching}
+      onswitch={paymentSheet.opened ? undefined : () => swap(() => { paymentSheet = null; add(); })}
+      onclose={() => (paymentSheet = null)} onsaved={savedPayment} />
   {/if}
   {#if panel === 'people'}
     <PeopleSheet {party} onclose={() => (panel = null)} onsettings={() => (panel = 'settings')} />
@@ -505,7 +587,6 @@
     flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 6px 8px 150px;
     mask-image: linear-gradient(#000 calc(100% - 120px), transparent calc(100% - 70px));
   }
-  .list h2 { margin: 20px 0 4px; font-size: 16px; }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
   em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -513,7 +594,11 @@
   .split .row { flex: 1; }
   .paid { flex: none; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--fill); font-size: 15px; font-weight: 600; transition: scale 0.3s var(--spring); }
   .paid:active { scale: 0.9; }
-  .done .row, .loop { color: var(--dim); }
+  .payment, .loop { color: var(--dim); }
+  .row.debt { min-height: 44px; gap: 8px; color: var(--ink); font-size: 15px; }
+  .debt > span:first-child { flex: 1; }
+  .debt em { font-weight: 500; }
+  .sources { padding: 0 0 8px 12px; border-left: 2px solid var(--line); }
   .loop { padding: 8px 0 8px 38px; line-height: 1.4; font-size: 15px; }
   .info { padding: 0 0 12px 38px; color: var(--dim); font-size: 15px; line-height: 1.4; }
   .info p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
@@ -524,6 +609,7 @@
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; color: var(--ink); }
+  .more.past { padding-left: 0; }
   .more { width: 100%; min-height: 48px; padding-left: 38px; color: var(--dim); text-align: left; font-weight: 500; }
   .empty { padding: 34px 10px; text-align: center; }
   .notice { padding: 10px 0; font-size: 15px; }
