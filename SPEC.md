@@ -46,7 +46,9 @@ The consequence is that the server cannot validate contents or calculate balance
 - The client derives two values from the secret: an encryption key and an access token. The server stores only a hash of the token.
 - Anyone with the link can view and edit the whole party.
 - Joining: open the link, tap your name or add one, done. The server then sets a random, HttpOnly, Secure device cookie.
-- Each member can have 3 devices. A 4th attempt shows the device list with "last seen"; anyone in the party can free a slot. This prevents mistakes; it is not a security boundary.
+- Members can use any number of devices. A device is signed out after 90 days without opening the party, and can rejoin with the link. **[assumed: 90 days]**
+- Anyone in the party can see its devices, with the day each was last seen, and sign one out. A signed-out device can still rejoin if it has the link; only resetting the link prevents that.
+- Cookies are separate for each party, so the server cannot use them to link one device's parties together.
 - "Reset link" creates a new secret, re-encrypts the party and signs out all devices.
 - If every copy of the link and key is lost, the data cannot be recovered. Say this when a party is created.
 
@@ -121,17 +123,19 @@ Marking a plan payment as paid records the debts it clears along that chain. If 
 
 - Parties are deleted 90 days after the last activity. The party can change this. Warn in the app beforehand and offer an export.
 - Activity means a write or a device opening the party online. **[assumed]**
+- Deleted records can be restored for 30 days, then are erased. **[assumed]**
+- Activity and last-seen times are stored as days, not exact times.
 - "Forget this device" removes the cookie and local data.
 - Export is readable JSON, created on the device, with a warning that it is unencrypted.
 - Send `noindex` and `Referrer-Policy: no-referrer`, use a strict Content Security Policy, and keep party IDs out of logs.
-- Starting rate limits: 10 new parties per hour per IP, 60 writes per minute per device, 20 failed access attempts per hour per IP. Self-hosters can configure them. **[assumed]**
+- Starting rate limits: 10 new parties per hour per IP, 60 writes per minute per device, 30 joins per hour per IP, 20 failed access attempts per hour per IP. Self-hosters can configure them. **[assumed]**
 - The server still sees IP addresses, timing, record counts and sizes, and device counts. State this publicly.
 - The hosted server also serves the client code, so encryption does not protect against a malicious host. State this too.
 
 ## Build order
 
 1. Money module in TypeScript with thorough tests: splits, rounding, debts, plan. Test that shares and debts always add up.
-2. Go API, SQLite schema, party creation, joining and device slots.
+2. Go API, SQLite schema, party creation, joining and device expiry.
 3. Equal-split expenses end to end on a phone, including installing on iOS early.
 4. Remaining split types, itemised bills, multiple payers and currencies.
 5. Debt list, plan and settlements, then the graph.

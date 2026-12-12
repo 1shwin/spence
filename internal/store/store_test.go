@@ -1,0 +1,193 @@
+package store
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+const (
+	partyID = "party-0000000000"
+	token   = "token"
+	anna    = "anna"
+)
+
+type clock struct{ time.Time }
+
+func (c *clock) addDays(days int) { c.Time = c.AddDate(0, 0, days) }
+
+// newStore returns a store whose party has a retention of 100 days and one device.
+func newStore(t *testing.T) (*Store, *clock, string) {
+	t.Helper()
+	st, err := Open(filepath.Join(t.TempDir(), "test ?#.db"), 90)
+	check(t, err, nil)
+	t.Cleanup(func() { st.Close() })
+	now := &clock{time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	st.now = func() time.Time { return now.Time }
+	cookie, err := st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"})
+	check(t, err, nil)
+	return st, now, cookie
+}
+
+func check(t *testing.T, got, want error) {
+	t.Helper()
+	if !errors.Is(got, want) {
+		t.Fatalf("got error %v, want %v", got, want)
+	}
+}
+
+func authenticate(st *Store, cookie string) error {
+	_, err := st.Authenticate(partyID, cookie)
+	return err
+}
+
+func TestDeviceExpiresOnlyWhenInactive(t *testing.T) {
+	st, now, cookie := newStore(t)
+	for range 3 {
+		now.addDays(89)
+		check(t, authenticate(st, cookie), nil)
+	}
+	now.addDays(90)
+	// Rejected even before the clean-up runs.
+	check(t, authenticate(st, cookie), ErrDenied)
+	devices, err := st.Devices(partyID)
+	check(t, err, nil)
+	if len(devices) != 0 {
+		t.Fatalf("expired device is still listed: %v", devices)
+	}
+
+	check(t, st.DeleteExpired(), nil)
+	cookie, err = st.Join(partyID, token, anna, nil, "")
+	check(t, err, nil)
+	check(t, authenticate(st, cookie), nil)
+}
+
+func TestMemberCanUseManyDevices(t *testing.T) {
+	st, _, first := newStore(t)
+	for range 10 {
+		_, err := st.Join(partyID, token, anna, nil, "")
+		check(t, err, nil)
+	}
+	check(t, authenticate(st, first), nil)
+	devices, _ := st.Devices(partyID)
+	if len(devices) != 11 {
+		t.Fatalf("got %d devices, want 11", len(devices))
+	}
+}
+
+func TestPartyExpiresWithEverythingInIt(t *testing.T) {
+	st, now, cookie := newStore(t)
+	_, err := st.SaveRecord(partyID, Record{Entry: Entry{ID: "r", Payload: "lunch"}})
+	check(t, err, nil)
+	now.addDays(50)
+	check(t, authenticate(st, cookie), nil) // opening the party counts as activity
+	now.addDays(99)
+	check(t, st.CheckToken(partyID, token), nil)
+	now.addDays(1)
+	check(t, st.CheckToken(partyID, token), ErrDenied)
+	check(t, st.DeleteExpired(), nil)
+	for _, table := range []string{"parties", "members", "devices", "records"} {
+		var count int
+		check(t, st.db.QueryRow("SELECT count(*) FROM "+table).Scan(&count), nil)
+		if count != 0 {
+			t.Errorf("%d rows left in %s", count, table)
+		}
+	}
+}
+
+func TestRecordVersions(t *testing.T) {
+	st, _, _ := newStore(t)
+	save := func(version int64, payload string, deleted bool) (Record, error) {
+		return st.SaveRecord(partyID, Record{Entry{"r", version, payload}, deleted})
+	}
+	_, err := save(3, "lunch", false)
+	check(t, err, ErrNotFound)
+	for range 2 { // a retry gives the same result
+		saved, err := save(0, "lunch", false)
+		check(t, err, nil)
+		if saved.Version != 1 {
+			t.Fatalf("got version %d, want 1", saved.Version)
+		}
+	}
+	_, err = save(1, "dinner", false)
+	check(t, err, nil)
+	current, err := save(1, "breakfast", false)
+	check(t, err, ErrConflict)
+	if current.Payload != "dinner" || current.Version != 2 {
+		t.Fatalf("conflict returned %+v", current)
+	}
+	_, err = save(2, "dinner", true)
+	check(t, err, nil)
+	restored, err := save(3, "dinner", false)
+	check(t, err, nil)
+	if restored.Deleted || restored.Version != 4 {
+		t.Fatalf("restore returned %+v", restored)
+	}
+}
+
+func TestDeletedRecordsAreErasedLater(t *testing.T) {
+	st, now, _ := newStore(t)
+	for _, deleted := range []bool{true, false} {
+		id := map[bool]string{true: "gone", false: "kept"}[deleted]
+		_, err := st.SaveRecord(partyID, Record{Entry{ID: id, Payload: "x"}, deleted})
+		check(t, err, nil)
+	}
+	count := func() int {
+		check(t, st.DeleteExpired(), nil)
+		snapshot, err := st.Snapshot(partyID)
+		check(t, err, nil)
+		return len(snapshot.Records)
+	}
+	now.addDays(29)
+	if got := count(); got != 2 {
+		t.Fatalf("got %d records before 30 days, want 2", got)
+	}
+	now.addDays(1)
+	if got := count(); got != 1 {
+		t.Fatalf("got %d records after 30 days, want 1", got)
+	}
+}
+
+func TestJoin(t *testing.T) {
+	st, _, cookie := newStore(t)
+	_, err := st.Join(partyID, "wrong", anna, nil, cookie)
+	check(t, err, ErrDenied)
+	_, err = st.Join(partyID, token, "ben", nil, cookie)
+	check(t, err, ErrNotFound)
+	check(t, authenticate(st, cookie), nil) // failed joins leave the old device alone
+
+	name := "Ben"
+	second, err := st.Join(partyID, token, "ben", &name, cookie)
+	check(t, err, nil)
+	check(t, authenticate(st, cookie), ErrDenied)
+	check(t, authenticate(st, second), nil)
+}
+
+func TestCreatePartyAgain(t *testing.T) {
+	st, _, _ := newStore(t)
+	party := Party{Entry{ID: partyID, Payload: "other"}, 100}
+	_, err := st.CreateParty(party, token, Entry{ID: anna, Payload: "Anna"})
+	check(t, err, nil)
+	_, err = st.CreateParty(party, "wrong", Entry{ID: anna, Payload: "Anna"})
+	check(t, err, ErrExists)
+	snapshot, _ := st.Snapshot(partyID)
+	if snapshot.Party.Payload != "trip" || len(snapshot.Members) != 1 {
+		t.Fatalf("retry changed the party: %+v", snapshot)
+	}
+}
+
+func TestReopenKeepsData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	for i := range 2 {
+		st, err := Open(path, 90)
+		check(t, err, nil)
+		if i == 0 {
+			_, err = st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"})
+		} else {
+			err = st.CheckToken(partyID, token)
+		}
+		check(t, err, nil)
+		st.Close()
+	}
+}
