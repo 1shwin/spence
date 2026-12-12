@@ -78,6 +78,24 @@ export function clearsForPayment(
   return cleared.debts();
 }
 
+export interface Route {
+  /** Everyone the money passes, from the person paying to the person paid. */
+  people: MemberId[];
+  amount: number;
+}
+
+/** Splits a payment into the chains of real debts it clears. */
+export function paymentRoutes(payment: { from: MemberId; to: MemberId; clears: Debt[] }): Route[] {
+  const graph = new DebtGraph(payment.clears);
+  const routes: Route[] = [];
+  for (;;) {
+    const chain = graph.widestChain(payment.from, (id) => (id === payment.to ? Infinity : 0));
+    if (!chain) return routes;
+    graph.removeChain(chain.path, chain.amount);
+    routes.push({ people: chain.path, amount: chain.amount });
+  }
+}
+
 /** Repeatedly takes the largest chain from someone who owes to someone who is owed. */
 function chainPayments(graph: DebtGraph): (Debt & { clears: Debt[] })[] {
   const net = balances(graph.debts());

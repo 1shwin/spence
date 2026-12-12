@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  assertSettlement, balances, breakDownExpense, calculateDebts, clearsForPayment, expenseDebts, suggestPlan,
+  assertSettlement, balances, breakDownExpense, calculateDebts, clearsForPayment, expenseDebts, paymentRoutes, suggestPlan,
   type Debt, type Expense, type RoundingMode, type Settlement,
 } from '.';
 
@@ -116,6 +116,9 @@ describe('for any set of expenses', () => {
       for (const d of debts) expect(total(d.sources.map((s) => s.amount))).toBe(d.amount);
       const plan = suggestPlan(debts, INR, rounding);
       expect(plan.payments.length).toBeLessThanOrEqual(debts.length);
+      for (const payment of plan.payments) {
+        expect(total(paymentRoutes(payment).map((route) => route.amount))).toBe(payment.amountCleared);
+      }
       const settlements: Settlement[] = [
         ...plan.loops.map((clears, i) => ({ id: `loop${i}`, payment: null, clears })),
         ...plan.payments.map(({ clears, ...payment }, i) => ({ id: `pay${i}`, payment, clears })),

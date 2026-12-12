@@ -36,3 +36,7 @@ export function allocate(
   }
   return new Map(parts.map((part) => [part.id, toSafeNumber(part.amount)]));
 }
+
+export function allocateEvenly(total: number, members: MemberId[]): Map<MemberId, number> {
+  return allocate(total, new Map(members.map((member) => [member, 1n])));
+}

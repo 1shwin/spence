@@ -1,0 +1,374 @@
+import {
+  allocateEvenly, breakDownExpense, calculateBill, MoneyError,
+  type Adjustment, type Bill, type Currency, type Expense, type MemberId, type Split,
+} from '../money';
+import { amountText, parseAmount, type AmountError } from './amount';
+
+/** An expense as it is stored in a party. */
+export interface SavedExpense extends Expense {
+  title: string;
+  notes: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** When it was added, for ordering. Milliseconds since 1970. */
+  created: number;
+}
+
+export type Method = Split['method'];
+
+/**
+ * What is on the expense form. Amounts are the text a person typed; an empty
+ * string means "calculate this". No function here changes a typed amount except
+ * the one that sets it, and the two that a person has to choose by name:
+ * `matchTotalToAmounts` and `scaleAmountsToTotal`.
+ *
+ * Fields for every split method are kept, so switching back restores them.
+ */
+export interface Draft {
+  id: string;
+  created: number;
+  title: string;
+  notes: string;
+  date: string;
+  currency: Currency;
+  rate: string;
+  method: Method;
+  /** The bill before discount and tax. Not used for itemised bills. */
+  subtotal: string;
+  /** True while `subtotal` was filled in from the items and not typed. */
+  subtotalFromItems: boolean;
+  members: MemberId[];
+  amounts: Record<MemberId, string>;
+  shares: Record<MemberId, number>;
+  items: DraftItem[];
+  discount: DraftAdjustment | null;
+  tax: DraftAdjustment | null;
+  payers: { member: MemberId; amount: string }[];
+}
+
+export interface DraftItem {
+  name: string;
+  amount: string;
+  sharedBy: { member: MemberId; shares: number }[];
+}
+
+export type DraftAdjustment = { type: 'amount' | 'percent'; text: string };
+
+export type Issue =
+  | { code: 'no-amount' }
+  | { code: 'bad-amount'; field: string; reason: AmountError }
+  | { code: 'nobody' }
+  | { code: 'item-nobody'; item: number }
+  /** Positive when some of the bill is not assigned, negative when too much is. */
+  | { code: 'unassigned'; amount: number }
+  | { code: 'unpaid'; amount: number }
+  | { code: 'no-rate' }
+  | { code: 'invalid'; message: string };
+
+export interface Evaluation {
+  issues: Issue[];
+  bill: Bill | null;
+  /** In the expense's currency. Empty until the split is valid. */
+  shares: Map<MemberId, number>;
+  paid: Map<MemberId, number>;
+  /** Ready to save, or null if there are issues. Holds exactly what is shown. */
+  expense: SavedExpense | null;
+}
+
+export function newDraft(init: {
+  id: string; created: number; date: string; currency: Currency; payer: MemberId; members: MemberId[];
+}): Draft {
+  return {
+    id: init.id, created: init.created, title: '', notes: '', date: init.date,
+    currency: init.currency, rate: '', method: 'equal', subtotal: '', subtotalFromItems: false,
+    members: [...init.members], amounts: {}, shares: {}, items: [], discount: null, tax: null,
+    payers: [{ member: init.payer, amount: '' }],
+  };
+}
+
+/** Opens a saved expense. Everything counts as typed, except a lone payer's amount. */
+export function editDraft(expense: SavedExpense): Draft {
+  const { split, currency } = expense;
+  const text = (amount: number) => amountText(amount, currency);
+  const adjustment = (saved: Adjustment | undefined): DraftAdjustment | null =>
+    !saved ? null
+      : saved.type === 'percent' ? { type: 'percent', text: saved.percent }
+        : { type: 'amount', text: text(saved.amount) };
+  const draft: Draft = {
+    ...newDraft({
+      id: expense.id, created: expense.created, date: expense.date, currency, payer: '', members: [],
+    }),
+    title: expense.title,
+    notes: expense.notes,
+    rate: expense.rate ?? '',
+    method: split.method,
+    discount: adjustment(expense.discount),
+    tax: adjustment(expense.tax),
+    payers: expense.payers.map(({ member, amount }) => ({
+      member,
+      amount: expense.payers.length === 1 ? '' : text(amount),
+    })),
+  };
+  switch (split.method) {
+    case 'equal':
+      return { ...draft, subtotal: text(split.subtotal), members: [...split.members] };
+    case 'amounts':
+      return {
+        ...draft,
+        subtotal: text(split.amounts.reduce((sum, entry) => sum + entry.amount, 0)),
+        members: split.amounts.map((entry) => entry.member),
+        amounts: Object.fromEntries(split.amounts.map((entry) => [entry.member, text(entry.amount)])),
+      };
+    case 'shares':
+      return {
+        ...draft,
+        subtotal: text(split.subtotal),
+        members: split.shares.map((entry) => entry.member),
+        shares: Object.fromEntries(split.shares.map((entry) => [entry.member, entry.shares])),
+      };
+    case 'itemised':
+      return {
+        ...draft,
+        members: [...new Set(split.items.flatMap((item) => item.sharedBy.map((s) => s.member)))],
+        items: split.items.map((item) => ({
+          name: item.name,
+          amount: text(item.amount),
+          sharedBy: item.sharedBy.map((share) => ({ ...share })),
+        })),
+      };
+  }
+}
+
+/** Copies an expense into a new one. `rate` is the party's current rate, if needed. */
+export function duplicateDraft(
+  expense: SavedExpense,
+  init: { id: string; created: number; date: string; rate: string | undefined },
+): Draft {
+  const draft = editDraft(expense);
+  return { ...draft, ...init, rate: expense.rate === undefined ? '' : (init.rate ?? expense.rate) };
+}
+
+export function setSubtotal(draft: Draft, subtotal: string): Draft {
+  return { ...draft, subtotal, subtotalFromItems: false };
+}
+
+/** Adds or removes someone. A typed amount stays with them in case they come back. */
+export function toggleMember(draft: Draft, member: MemberId): Draft {
+  const members = draft.members.includes(member)
+    ? draft.members.filter((id) => id !== member)
+    : [...draft.members, member];
+  return { ...draft, members };
+}
+
+export function setAmount(draft: Draft, member: MemberId, amount: string): Draft {
+  return { ...draft, amounts: { ...draft.amounts, [member]: amount } };
+}
+
+export function setShares(draft: Draft, member: MemberId, shares: number): Draft {
+  return { ...draft, shares: { ...draft.shares, [member]: shares } };
+}
+
+/** Replaces all payers with one, whose amount follows the total. */
+export function setPayer(draft: Draft, member: MemberId): Draft {
+  return { ...draft, payers: [{ member, amount: '' }] };
+}
+
+/** Adds or removes one of several payers. The last one cannot be removed. */
+export function togglePayer(draft: Draft, member: MemberId): Draft {
+  const others = draft.payers.filter((payer) => payer.member !== member);
+  if (others.length === draft.payers.length) {
+    return { ...draft, payers: [...others, { member, amount: '' }] };
+  }
+  return others.length ? { ...draft, payers: others } : draft;
+}
+
+export function setPaid(draft: Draft, member: MemberId, amount: string): Draft {
+  return {
+    ...draft,
+    payers: draft.payers.map((payer) => (payer.member === member ? { member, amount } : payer)),
+  };
+}
+
+/**
+ * Changes how the bill is split. The bill before discount and tax carries over, so
+ * tax is never charged on top of a total that already includes it.
+ */
+export function setMethod(draft: Draft, method: Method): Draft {
+  if (draft.method === 'itemised' && method !== 'itemised' && (!draft.subtotal || draft.subtotalFromItems)) {
+    const amounts = draft.items.map((item) => parseAmount(item.amount, draft.currency));
+    const known = amounts.every((amount) => 'value' in amount);
+    const sum = amounts.reduce((total, amount) => total + ('value' in amount ? amount.value : 0), 0);
+    return {
+      ...draft, method,
+      subtotal: known && sum > 0 ? amountText(sum, draft.currency) : '',
+      subtotalFromItems: true,
+    };
+  }
+  return { ...draft, method };
+}
+
+/** Changes the currency without touching any digits. `rate` is the party's rate for it. */
+export function setCurrency(draft: Draft, currency: Currency, rate: string | undefined): Draft {
+  if (currency.code === draft.currency.code) return draft;
+  return { ...draft, currency, rate: rate ?? '' };
+}
+
+/** Makes the total equal to the typed amounts. Only for when every amount is typed. */
+export function matchTotalToAmounts(draft: Draft): Draft {
+  const typed = typedAmounts(draft);
+  if (!typed) return draft;
+  const sum = [...typed.values()].reduce((total, amount) => total + amount, 0);
+  return setSubtotal(draft, amountText(sum, draft.currency));
+}
+
+/** Scales typed amounts to fit the total. Show the result before applying it. */
+export function scaleAmountsToTotal(draft: Draft): Draft {
+  const typed = typedAmounts(draft);
+  const total = parseAmount(draft.subtotal, draft.currency);
+  if (!typed || !('value' in total) || ![...typed.values()].some((amount) => amount > 0)) return draft;
+  const { shares } = breakDownExpense(
+    {
+      id: '', currency: draft.currency,
+      split: {
+        method: 'shares', subtotal: total.value,
+        shares: [...typed].map(([member, shares]) => ({ member, shares })),
+      },
+      payers: [{ member: draft.members[0]!, amount: total.value }],
+    },
+    draft.currency, 'off',
+  );
+  const amounts = { ...draft.amounts };
+  for (const [member, amount] of shares) amounts[member] = amountText(amount, draft.currency);
+  return { ...draft, amounts };
+}
+
+function typedAmounts(draft: Draft): Map<MemberId, number> | null {
+  const result = new Map<MemberId, number>();
+  for (const member of draft.members) {
+    const parsed = parseAmount(draft.amounts[member] ?? '', draft.currency);
+    if (!('value' in parsed)) return null;
+    result.set(member, parsed.value);
+  }
+  return result.size ? result : null;
+}
+
+/** Works out everything the form shows, and the expense that would be saved. */
+export function evaluate(draft: Draft, partyCurrency: Currency): Evaluation {
+  const issues: Issue[] = [];
+  const result: Evaluation = { issues, bill: null, shares: new Map(), paid: new Map(), expense: null };
+
+  /** Returns undefined for an empty field, and null after reporting a bad one. */
+  function read(text: string, field: string): number | undefined | null {
+    if (!text.trim()) return undefined;
+    const parsed = parseAmount(text, draft.currency);
+    if ('value' in parsed) return parsed.value;
+    issues.push({ code: 'bad-amount', field, reason: parsed.error });
+    return null;
+  }
+
+  const split = readSplit(draft, read, issues);
+  const discount = readAdjustment(draft.discount, 'discount', read, issues);
+  const tax = readAdjustment(draft.tax, 'tax', read, issues);
+  const foreign = draft.currency.code !== partyCurrency.code;
+  if (foreign && !draft.rate) issues.push({ code: 'no-rate' });
+  if (!split || issues.some((issue) => issue.code === 'bad-amount')) return result;
+
+  const base = { split, ...(discount && { discount }), ...(tax && { tax }) };
+  try {
+    const bill = (result.bill = calculateBill(base));
+    if (bill.subtotal === 0) {
+      issues.push({ code: 'no-amount' });
+      return result;
+    }
+    const paid = draft.payers.map((payer) => ({
+      member: payer.member,
+      // A lone payer always pays the whole bill.
+      amount: draft.payers.length === 1 ? undefined : read(payer.amount, `paid:${payer.member}`),
+    }));
+    if (paid.some((payer) => payer.amount === null)) return result;
+    const left = bill.total - paid.reduce((sum, payer) => sum + (payer.amount ?? 0), 0);
+    const blank = paid.filter((payer) => payer.amount === undefined).map((payer) => payer.member);
+    if (left < 0 || (left > 0 && !blank.length)) {
+      issues.push({ code: 'unpaid', amount: left });
+      return result;
+    }
+    const rest = blank.length ? allocateEvenly(left, blank) : new Map<MemberId, number>();
+    const payers = paid.map(({ member, amount }) => ({ member, amount: amount ?? rest.get(member)! }));
+    result.paid = new Map(payers.map((payer) => [payer.member, payer.amount]));
+
+    const expense: SavedExpense = {
+      id: draft.id, currency: draft.currency, ...(foreign && { rate: draft.rate }), ...base, payers,
+      title: draft.title.trim(), notes: draft.notes.trim(), date: draft.date, created: draft.created,
+    };
+    result.shares = breakDownExpense({ ...expense }, draft.currency, 'off').shares;
+    if (!issues.length) {
+      breakDownExpense(expense, partyCurrency, 'off'); // also checks the rate
+      result.expense = expense;
+    }
+  } catch (error) {
+    if (!(error instanceof MoneyError)) throw error;
+    issues.push({ code: 'invalid', message: error.message });
+  }
+  return result;
+}
+
+type Read = (text: string, field: string) => number | undefined | null;
+
+function readSplit(draft: Draft, read: Read, issues: Issue[]): Split | null {
+  if (draft.method === 'itemised') {
+    const items = draft.items.map((item, index) => {
+      const amount = read(item.amount, `item:${index}`);
+      if (!item.sharedBy.some((share) => share.shares > 0)) issues.push({ code: 'item-nobody', item: index });
+      return { name: item.name.trim(), amount: amount ?? 0, sharedBy: item.sharedBy };
+    });
+    if (!items.length) issues.push({ code: 'no-amount' });
+    return issues.length ? null : { method: 'itemised', items };
+  }
+
+  const subtotal = read(draft.subtotal, 'total');
+  if (!draft.members.length) issues.push({ code: 'nobody' });
+  if (draft.method === 'amounts') {
+    const entries = draft.members.map((member) => ({
+      member, amount: read(draft.amounts[member] ?? '', `amount:${member}`),
+    }));
+    if (issues.length) return null;
+    const blank = entries.filter((entry) => entry.amount === undefined).map((entry) => entry.member);
+    if (subtotal === undefined && blank.length) {
+      issues.push({ code: 'no-amount' });
+      return null;
+    }
+    const typed = entries.reduce((sum, entry) => sum + (entry.amount ?? 0), 0);
+    const left = (subtotal ?? typed) - typed;
+    if (left < 0 || (left > 0 && !blank.length)) {
+      issues.push({ code: 'unassigned', amount: left });
+      return null;
+    }
+    const rest = blank.length ? allocateEvenly(left, blank) : new Map<MemberId, number>();
+    return {
+      method: 'amounts',
+      amounts: entries.map(({ member, amount }) => ({ member, amount: amount ?? rest.get(member)! })),
+    };
+  }
+  if (subtotal === undefined) issues.push({ code: 'no-amount' });
+  if (issues.length || subtotal == null) return null;
+  return draft.method === 'equal'
+    ? { method: 'equal', subtotal, members: draft.members }
+    : {
+        method: 'shares', subtotal,
+        shares: draft.members.map((member) => ({ member, shares: draft.shares[member] ?? 1 })),
+      };
+}
+
+function readAdjustment(
+  draft: DraftAdjustment | null, field: string, read: Read, issues: Issue[],
+): Adjustment | null {
+  if (!draft || !draft.text.trim()) return null;
+  if (draft.type === 'percent') {
+    const percent = draft.text.replace(/[\s%]/g, '');
+    if (/^\d{1,3}(\.\d{1,4})?$/.test(percent)) return { type: 'percent', percent };
+    issues.push({ code: 'bad-amount', field, reason: 'invalid' });
+    return null;
+  }
+  const amount = read(draft.text, field);
+  return amount == null ? null : { type: 'amount', amount };
+}
