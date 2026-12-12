@@ -127,7 +127,9 @@ Arrows move and merge; they never fade in or out:
 - Light and dark themes follow the device.
 - **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Your own debts come first. Debts between other people are collapsed into one line.
-- "Mark as paid" is the first thing inside an opened payment, above the explanation, and is scrolled into view. Needing to open the payment prevents accidental taps.
+- "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and stays available in the list of past payments.
+- The add button is in your own colour.
+- **No hidden gestures.** Every action has a visible button. Swiping was considered and left out: it has to be taught, clashes with scrolling and the iPhone's back swipe, and is easy to do by accident. It can be added later as a shortcut if buttons prove too slow.
 
 ### Motion
 

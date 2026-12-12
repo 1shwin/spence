@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/1shwin/spence/internal/store"
 )
@@ -19,6 +20,11 @@ const (
 	recordID = "record-000000000"
 	base     = "/api/parties/" + partyID
 )
+
+var web = fstest.MapFS{
+	"index.html":    {Data: []byte("<p>Spence</p>")},
+	"assets/app.js": {Data: []byte("1")},
+}
 
 var token = strings.Repeat("t", 43)
 
@@ -40,7 +46,7 @@ func newHarness(t *testing.T, change func(*Config)) *harness {
 		change(&config)
 	}
 	logs := &bytes.Buffer{}
-	return &harness{t, New(st, config, slog.New(slog.NewTextHandler(logs, nil))), logs}
+	return &harness{t, New(st, web, config, slog.New(slog.NewTextHandler(logs, nil))), logs}
 }
 
 // send makes a request and checks its status. Headers are "Name: value".
@@ -100,6 +106,35 @@ func TestPartyFlow(t *testing.T) {
 	if snapshot.Party.Payload != "new name" || snapshot.Party.RetentionDays != 365 ||
 		len(snapshot.Members) != 2 || len(snapshot.Records) != 1 {
 		t.Errorf("unexpected snapshot: %+v", snapshot)
+	}
+}
+
+func TestSnapshotSaysWhoIsAsking(t *testing.T) {
+	h := newHarness(t, nil)
+	cookie := h.create()
+	if body := h.send(200, "GET", base, "", cookie).Body.String(); !strings.Contains(body, `"memberId":"`+memberID) {
+		t.Errorf("device is missing: %s", body)
+	}
+	if body := h.send(200, "GET", base, "", "Authorization: Bearer "+token).Body.String(); !strings.Contains(body, `"device":null`) {
+		t.Errorf("link alone should have no device: %s", body)
+	}
+}
+
+func TestClientFiles(t *testing.T) {
+	h := newHarness(t, nil)
+	for _, path := range []string{"/", "/p/" + partyID} {
+		if body := h.send(200, "GET", path, "").Body.String(); !strings.Contains(body, "Spence") {
+			t.Errorf("%s: got %s", path, body)
+		}
+	}
+	if got := h.send(200, "GET", "/assets/app.js", "").Header().Get("Cache-Control"); !strings.Contains(got, "immutable") {
+		t.Errorf("assets are not cached: %q", got)
+	}
+	h.send(404, "GET", "/missing.js", "")
+	h.send(404, "GET", "/assets/", "")
+	h.send(404, "GET", "/api/missing", "")
+	if strings.Contains(h.logs.String(), partyID) {
+		t.Error("logs contain the party ID")
 	}
 }
 

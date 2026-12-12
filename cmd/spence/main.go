@@ -15,6 +15,7 @@ import (
 
 	"github.com/1shwin/spence/internal/api"
 	"github.com/1shwin/spence/internal/store"
+	"github.com/1shwin/spence/web"
 )
 
 func main() {
@@ -54,7 +55,7 @@ func run(log *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           api.New(st, config, log),
+		Handler:           api.New(st, web.Files(), config, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      60 * time.Second,

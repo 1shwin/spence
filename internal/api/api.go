@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -47,8 +48,8 @@ type server struct {
 	writes   *limiter
 }
 
-// New returns the HTTP handler for the whole server.
-func New(st *store.Store, config Config, log *slog.Logger) http.Handler {
+// New returns the HTTP handler for the whole server. web holds the built client.
+func New(st *store.Store, web fs.FS, config Config, log *slog.Logger) http.Handler {
 	s := &server{
 		store:    st,
 		config:   config,
@@ -68,6 +69,10 @@ func New(st *store.Store, config Config, log *slog.Logger) http.Handler {
 	mux.HandleFunc("PUT /api/parties/{party}/records/{id}", s.write(s.saveRecord))
 	mux.HandleFunc("GET /api/parties/{party}/devices", s.device(s.listDevices))
 	mux.HandleFunc("DELETE /api/parties/{party}/devices/{id}", s.write(s.removeDevice))
+
+	mux.HandleFunc("GET /{$}", servePage(web))
+	mux.HandleFunc("GET /p/{party}", servePage(web))
+	mux.HandleFunc("GET /{file...}", serveFile(web))
 
 	return s.logged(secured(http.NewCrossOriginProtection().Handler(mux)))
 }
@@ -121,7 +126,7 @@ func (s *server) createParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setCookie(w, body.ID, cookie)
-	s.sendSnapshot(w, http.StatusCreated, body.ID)
+	s.sendSignedIn(w, http.StatusCreated, body.ID, cookie)
 }
 
 // getParty accepts a device cookie, or a link's token so that someone can choose
@@ -129,10 +134,10 @@ func (s *server) createParty(w http.ResponseWriter, r *http.Request) {
 func (s *server) getParty(w http.ResponseWriter, r *http.Request) {
 	partyID := r.PathValue("party")
 	if cookie, err := r.Cookie(cookieName); err == nil {
-		_, err := s.store.Authenticate(partyID, cookie.Value)
+		device, err := s.store.Authenticate(partyID, cookie.Value)
 		if err == nil {
 			s.setCookie(w, partyID, cookie.Value) // extend it
-			s.sendSnapshot(w, http.StatusOK, partyID)
+			s.sendSnapshot(w, http.StatusOK, partyID, &device)
 			return
 		}
 		if !errors.Is(err, store.ErrDenied) {
@@ -146,7 +151,7 @@ func (s *server) getParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.tryToken(w, r, func() error { return s.store.CheckToken(partyID, token) }) {
-		s.sendSnapshot(w, http.StatusOK, partyID)
+		s.sendSnapshot(w, http.StatusOK, partyID, nil)
 	}
 }
 
@@ -176,7 +181,7 @@ func (s *server) join(w http.ResponseWriter, r *http.Request) {
 		return err
 	}) {
 		s.setCookie(w, partyID, cookie)
-		s.sendSnapshot(w, http.StatusCreated, partyID)
+		s.sendSignedIn(w, http.StatusCreated, partyID, cookie)
 	}
 }
 
@@ -328,13 +333,26 @@ func (s *server) setCookie(w http.ResponseWriter, partyID, value string) {
 	})
 }
 
-func (s *server) sendSnapshot(w http.ResponseWriter, status int, partyID string) {
+func (s *server) sendSignedIn(w http.ResponseWriter, status int, partyID, cookie string) {
+	device, err := s.store.Authenticate(partyID, cookie)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.sendSnapshot(w, status, partyID, &device)
+}
+
+// sendSnapshot sends the party and, if signed in, which device is asking.
+func (s *server) sendSnapshot(w http.ResponseWriter, status int, partyID string, device *store.Device) {
 	snapshot, err := s.store.Snapshot(partyID)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, status, snapshot)
+	writeJSON(w, status, struct {
+		store.Snapshot
+		Device *store.Device `json:"device"`
+	}{snapshot, device})
 }
 
 func (s *server) sendSaved(w http.ResponseWriter, saved any, err error) {

@@ -1,0 +1,66 @@
+export interface RemoteEntry { id: string; version: number; payload: string }
+export interface RemoteRecord extends RemoteEntry { deleted: boolean }
+export interface RemoteParty extends RemoteEntry { retentionDays: number }
+export interface Snapshot {
+  party: RemoteParty;
+  members: RemoteEntry[];
+  records: RemoteRecord[];
+  /** Null when the link is valid but this device has not joined. */
+  device: { id: string; memberId: string } | null;
+}
+
+export type Failure = 'offline' | 'denied' | 'conflict' | 'rate_limited' | 'full' | 'other';
+
+export class ApiError extends Error {
+  constructor(readonly failure: Failure, readonly current?: unknown) {
+    super(failure);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/parties${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 204) return undefined as T;
+    const result = await response.json();
+    if (response.ok) return result as T;
+    const known = ['denied', 'conflict', 'rate_limited', 'full'].includes(result.error);
+    throw new ApiError(known ? result.error : 'other', result.current);
+  } catch (error) {
+    throw error instanceof ApiError ? error : new ApiError('offline');
+  }
+}
+
+type NewMember = { id: string; payload?: string };
+
+export const api = {
+  create: (body: { id: string; token: string; payload: string; member: NewMember }) =>
+    request<Snapshot>('POST', '', body),
+  get: (party: string, token?: string) => request<Snapshot>('GET', `/${party}`, undefined, token),
+  join: (party: string, token: string, member: NewMember) =>
+    request<Snapshot>('POST', `/${party}/devices`, { member }, token),
+  leave: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
+  saveMember: (party: string, member: RemoteEntry) =>
+    request<RemoteEntry>('PUT', `/${party}/members/${member.id}`, { version: member.version, payload: member.payload }),
+  saveRecord: (party: string, { id, ...body }: RemoteRecord) =>
+    request<RemoteRecord>('PUT', `/${party}/records/${id}`, body),
+};
+
+export function failureText(error: unknown): string {
+  switch (error instanceof ApiError ? error.failure : 'other') {
+    case 'offline': return 'You seem to be offline. Nothing was saved.';
+    case 'denied': return 'This device is no longer signed in. Open the party link again.';
+    case 'rate_limited': return 'Too many changes at once. Wait a minute and try again.';
+    case 'full': return 'This party is full.';
+    case 'conflict': return 'Someone else changed this first. Nothing was saved.';
+    default: return 'Something went wrong. Nothing was saved.';
+  }
+}

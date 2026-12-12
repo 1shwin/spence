@@ -2,17 +2,27 @@
 
 A privacy-first, mobile-first way to split expenses. No login, and easy to self-host.
 
-Spence is in early development and is not usable yet. See [SPEC.md](SPEC.md) for the plan.
+Spence is in early development. You can create a party, share its link, add and edit equally split expenses, and settle up. Data is not encrypted yet, so whoever runs the server can read it. See [SPEC.md](SPEC.md) for the plan.
+
+## Run it
+
+Needs Go 1.26 or later and Node 22 or later.
+
+```sh
+(cd web && npm ci && npm run build)
+SPENCE_INSECURE_COOKIES=true go run ./cmd/spence
+```
+
+Then open http://127.0.0.1:8080. To try it on a phone on the same network, add `SPENCE_ADDR=0.0.0.0:8080` and open `http://<your computer's IP>:8080`. Without HTTPS anyone on that network can read the traffic, so use this for testing only.
 
 ## Development
 
 ### Server
 
-Needs Go 1.26 or later. The server has no web client yet, only the API.
+The built client is embedded in the server, so build the client first.
 
 ```sh
 go test ./...
-SPENCE_INSECURE_COOKIES=true go run ./cmd/spence
 ```
 
 | Variable | Default | Purpose |
@@ -31,14 +41,21 @@ Behind a reverse proxy without `SPENCE_TRUST_PROXY`, everyone shares one IP's li
 
 ### Client
 
-The money calculations live in `web/src/lib/money`.
-
 ```sh
 cd web
-npm install
+npm ci
+npm run dev    # needs the server running too
 npm test
 npm run check
 ```
+
+| Folder in `web/src` | Contents |
+|---|---|
+| `lib/money` | Splits, debts and the settling plan |
+| `lib/form` | Reading amounts and the rules of the expense form |
+| `lib/party` | Saving, loading and checking party data |
+| `lib/graph` | The marbles and arrows |
+| `components` | Screens |
 
 ## Licence
 
