@@ -48,6 +48,7 @@ export const api = {
   join: (party: string, token: string, member: NewMember) =>
     request<Snapshot>('POST', `/${party}/devices`, { member }, token),
   leave: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
+  saveParty: ({ id, ...body }: RemoteParty) => request<RemoteParty>('PUT', `/${id}`, body),
   saveMember: (party: string, member: RemoteEntry) =>
     request<RemoteEntry>('PUT', `/${party}/members/${member.id}`, { version: member.version, payload: member.payload }),
   saveRecord: (party: string, { id, ...body }: RemoteRecord) =>

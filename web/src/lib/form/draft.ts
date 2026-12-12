@@ -1,6 +1,6 @@
 import {
   allocateEvenly, breakDownExpense, calculateBill, MoneyError,
-  type Adjustment, type Bill, type Currency, type Expense, type MemberId, type Split,
+  type Adjustment, type Bill, type Currency, type Expense, type MemberId, type RoundingMode, type Split,
 } from '../money';
 import { amountText, parseAmount, type AmountError } from './amount';
 
@@ -59,6 +59,7 @@ export type Issue =
   | { code: 'bad-amount'; field: string; reason: AmountError }
   | { code: 'nobody' }
   | { code: 'item-nobody'; item: number }
+  | { code: 'item-no-amount'; item: number }
   /** Positive when some of the bill is not assigned, negative when too much is. */
   | { code: 'unassigned'; amount: number }
   | { code: 'unpaid'; amount: number }
@@ -68,7 +69,9 @@ export type Issue =
 export interface Evaluation {
   issues: Issue[];
   bill: Bill | null;
-  /** In the expense's currency. Empty until the split is valid. */
+  /** Includes calculated amounts, before discount and tax. */
+  split: Split | null;
+  /** What each person bears, in the expense's currency. Empty until the split is valid. */
   shares: Map<MemberId, number>;
   paid: Map<MemberId, number>;
   /** Ready to save, or null if there are issues. Holds exactly what is shown. */
@@ -207,6 +210,32 @@ export function setMethod(draft: Draft, method: Method): Draft {
   return { ...draft, method };
 }
 
+export const blankItem = (): DraftItem => ({ name: '', amount: '', sharedBy: [] });
+const isBlank = (item: DraftItem) => !item.name.trim() && !item.amount.trim() && !item.sharedBy.length;
+
+export function setItem(draft: Draft, index: number, change: Partial<DraftItem>): Draft {
+  return { ...draft, items: draft.items.map((item, i) => (i === index ? { ...item, ...change } : item)) };
+}
+
+export function removeItem(draft: Draft, index: number): Draft {
+  return { ...draft, items: draft.items.filter((_, i) => i !== index) };
+}
+
+/** Adds or removes someone from an item. Nobody else is added in their place. */
+export function toggleItemMember(draft: Draft, index: number, member: MemberId): Draft {
+  const { sharedBy } = draft.items[index]!;
+  return setItem(draft, index, {
+    sharedBy: sharedBy.some((share) => share.member === member)
+      ? sharedBy.filter((share) => share.member !== member)
+      : [...sharedBy, { member, shares: 1 }],
+  });
+}
+
+/** Switches between a percentage and an amount. The typed text is never converted. */
+export function setAdjustment(draft: Draft, kind: 'discount' | 'tax', change: Partial<DraftAdjustment> | null): Draft {
+  return { ...draft, [kind]: change && { ...(draft[kind] ?? { type: 'percent', text: '' }), ...change } };
+}
+
 /** Changes the currency without touching any digits. `rate` is the party's rate for it. */
 export function setCurrency(draft: Draft, currency: Currency, rate: string | undefined): Draft {
   if (currency.code === draft.currency.code) return draft;
@@ -253,9 +282,9 @@ function typedAmounts(draft: Draft): Map<MemberId, number> | null {
 }
 
 /** Works out everything the form shows, and the expense that would be saved. */
-export function evaluate(draft: Draft, partyCurrency: Currency): Evaluation {
+export function evaluate(draft: Draft, partyCurrency: Currency, rounding: RoundingMode = 'off'): Evaluation {
   const issues: Issue[] = [];
-  const result: Evaluation = { issues, bill: null, shares: new Map(), paid: new Map(), expense: null };
+  const result: Evaluation = { issues, bill: null, split: null, shares: new Map(), paid: new Map(), expense: null };
 
   /** Returns undefined for an empty field, and null after reporting a bad one. */
   function read(text: string, field: string): number | undefined | null {
@@ -271,7 +300,11 @@ export function evaluate(draft: Draft, partyCurrency: Currency): Evaluation {
   const tax = readAdjustment(draft.tax, 'tax', read, issues);
   const foreign = draft.currency.code !== partyCurrency.code;
   if (foreign && !draft.rate) issues.push({ code: 'no-rate' });
-  if (!split || issues.some((issue) => issue.code === 'bad-amount')) return result;
+  else if (foreign && (!/^\d{1,9}(\.\d{1,9})?$/.test(draft.rate) || Number(draft.rate) === 0)) {
+    issues.push({ code: 'bad-amount', field: 'rate', reason: 'invalid' });
+  }
+  result.split = split;
+  if (!split || issues.some((issue) => issue.code === 'bad-amount' && issue.field !== 'rate')) return result;
 
   const base = { split, ...(discount && { discount }), ...(tax && { tax }) };
   try {
@@ -280,6 +313,11 @@ export function evaluate(draft: Draft, partyCurrency: Currency): Evaluation {
       issues.push({ code: 'no-amount' });
       return result;
     }
+    // Shares do not depend on who paid, so show them even while that is unfinished.
+    result.shares = breakDownExpense(
+      { ...base, id: draft.id, currency: draft.currency, payers: [{ member: '', amount: bill.total }] },
+      draft.currency, foreign ? 'off' : rounding,
+    ).shares;
     const paid = draft.payers.map((payer) => ({
       member: payer.member,
       // A lone payer always pays the whole bill.
@@ -300,7 +338,6 @@ export function evaluate(draft: Draft, partyCurrency: Currency): Evaluation {
       id: draft.id, currency: draft.currency, ...(foreign && { rate: draft.rate }), ...base, payers,
       title: draft.title.trim(), notes: draft.notes.trim(), date: draft.date, created: draft.created,
     };
-    result.shares = breakDownExpense({ ...expense }, draft.currency, 'off').shares;
     if (!issues.length) {
       breakDownExpense(expense, partyCurrency, 'off'); // also checks the rate
       result.expense = expense;
@@ -316,10 +353,13 @@ type Read = (text: string, field: string) => number | undefined | null;
 
 function readSplit(draft: Draft, read: Read, issues: Issue[]): Split | null {
   if (draft.method === 'itemised') {
-    const items = draft.items.map((item, index) => {
+    // An untouched row at the end is not a mistake.
+    const items = draft.items.flatMap((item, index) => {
+      if (isBlank(item)) return [];
       const amount = read(item.amount, `item:${index}`);
+      if (amount === undefined) issues.push({ code: 'item-no-amount', item: index });
       if (!item.sharedBy.some((share) => share.shares > 0)) issues.push({ code: 'item-nobody', item: index });
-      return { name: item.name.trim(), amount: amount ?? 0, sharedBy: item.sharedBy };
+      return [{ name: item.name.trim(), amount: amount ?? 0, sharedBy: item.sharedBy }];
     });
     if (!items.length) issues.push({ code: 'no-amount' });
     return issues.length ? null : { method: 'itemised', items };

@@ -34,7 +34,7 @@
   <div class="people">
     {#each party.members as member (member.id)}
       <button disabled={busy} onclick={() => join({ id: member.id })}>
-        <Marble {...member} size={56} /><span>{member.name}</span>
+        <Marble name={member.name} colour={member.colour} size={56} /><span>{member.name}</span>
       </button>
     {/each}
   </div>

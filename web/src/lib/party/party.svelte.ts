@@ -1,6 +1,8 @@
 import type { SavedExpense } from '../form/draft';
-import { balances, calculateDebts, suggestPlan, type Debt, type MemberId, type Payment } from '../money';
-import { api, ApiError, type RemoteRecord, type Snapshot } from './api';
+import {
+  balances, calculateDebts, clearsForPayment, suggestPlan, type Debt, type MemberId, type Payment,
+} from '../money';
+import { api, ApiError, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
   decodeEntry, decodeMember, decodeParty, encode, type Entry, type PartyInfo, type SavedSettlement,
 } from './codec';
@@ -8,7 +10,7 @@ import { nextColour } from './colours';
 import { forgetParty, knownParties, rememberParty } from './device';
 import { accessToken, newId, newSecret } from './ids';
 
-export interface Member { id: MemberId; name: string; colour: number }
+export interface Member { id: MemberId; name: string; colour: number; version: number }
 interface StoredEntry { version: number; deleted: boolean; entry: Entry }
 
 export type Status = 'loading' | 'ready' | 'join' | 'denied' | 'offline' | 'unreadable';
@@ -18,9 +20,14 @@ export const today = () => {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 };
 
+const byColour = (a: Member, b: Member) => a.colour - b.colour || (a.id < b.id ? -1 : 1);
+const isConflict = (error: unknown): error is ApiError => error instanceof ApiError && error.failure === 'conflict';
+
 export class Party {
   status = $state<Status>('loading');
   info = $state.raw<PartyInfo>({ name: '', currency: { code: 'USD', decimals: 2 }, rates: {}, rounding: 'off' });
+  retentionDays = $state(90);
+  #version = 0;
   members = $state.raw<Member[]>([]);
   device = $state.raw<Snapshot['device']>(null);
   /** Records this version of the app cannot understand. They are left untouched. */
@@ -41,6 +48,9 @@ export class Party {
       .flatMap((entry) => (entry.type === 'settlement' ? [entry.settlement] : []))
       .sort((a, b) => b.created - a.created),
   );
+  deleted = $derived([...this.#entries.values()].filter((stored) => stored.deleted).map((stored) => stored.entry));
+  /** The currency cannot change once amounts depend on it. */
+  hasEntries = $derived(this.#entries.size + this.unreadable > 0);
   debts = $derived(calculateDebts(this.expenses, this.settlements, this.info.currency, this.info.rounding));
   plan = $derived(suggestPlan(this.debts, this.info.currency, this.info.rounding));
   balances = $derived(balances(this.debts));
@@ -59,7 +69,7 @@ export class Party {
   }
 
   member(id: MemberId): Member {
-    return this.members.find((member) => member.id === id) ?? { id, name: 'Someone', colour: 0 };
+    return this.members.find((member) => member.id === id) ?? { id, name: 'Someone', colour: 0, version: 0 };
   }
 
   /** Fetches the latest state, unless something is being saved, which it could overwrite. */
@@ -87,8 +97,36 @@ export class Party {
   addMember(name: string): Promise<void> {
     return this.#inOrder(async () => {
       const saved = await api.saveMember(this.id, { ...this.#newMember(name), version: 0 });
-      this.members = [...this.members, { id: saved.id, ...decodeMember(saved.payload) }];
+      this.#setMember(saved);
     });
+  }
+
+  renameMember({ id, version, colour }: Member, name: string): Promise<void> {
+    return this.#inOrder(async () => {
+      try {
+        this.#setMember(await api.saveMember(this.id, { id, version, payload: encode({ name, colour }) }));
+      } catch (error) {
+        if (isConflict(error)) this.#setMember(error.current as RemoteEntry);
+        throw error;
+      }
+    });
+  }
+
+  /** Changes some settings, leaving the others as they are on the server. */
+  saveSettings(change: Partial<PartyInfo>, retentionDays = this.retentionDays): Promise<void> {
+    return this.#inOrder(async () => {
+      const payload = encode({ ...this.info, ...change });
+      try {
+        this.#setParty(await api.saveParty({ id: this.id, version: this.#version, payload, retentionDays }));
+      } catch (error) {
+        if (isConflict(error)) this.#setParty(error.current as RemoteParty);
+        throw error;
+      }
+    });
+  }
+
+  setRate(code: string, rate: string): Promise<void> {
+    return this.saveSettings({ rates: { ...this.info.rates, [code]: rate } });
   }
 
   async leaveDevice(): Promise<void> {
@@ -115,6 +153,36 @@ export class Party {
     return settlement.id;
   }
 
+  /** Records a payment of any amount, or corrects one, working out which debts it clears. */
+  async savePayment(
+    payment: { from: MemberId; to: MemberId; amount: number; date: string }, opened?: SavedSettlement,
+  ): Promise<SavedSettlement> {
+    if (opened) {
+      const current = this.settlements.find((other) => other.id === opened.id);
+      if (JSON.stringify(current) !== JSON.stringify(opened)) throw new ApiError('conflict');
+    }
+    const { from, to, amount, date } = payment;
+    const settlement: SavedSettlement = {
+      id: opened?.id ?? newId(), created: opened?.created ?? Date.now(), date,
+      payment: { from, to, amountPaid: amount, amountCleared: amount },
+      clears: clearsForPayment(this.debtsWithout(opened?.id), from, to, amount),
+    };
+    await this.restorePayment(settlement);
+    return settlement;
+  }
+
+  /** Puts back an earlier version of a payment, exactly as it was. */
+  restorePayment(settlement: SavedSettlement): Promise<void> {
+    return this.#save(settlement.id, { type: 'settlement', settlement }, false);
+  }
+
+  /** The debts as if a payment had never been made. */
+  debtsWithout(paymentId: string | undefined): Debt[] {
+    if (!paymentId) return this.debts;
+    const others = this.settlements.filter((settlement) => settlement.id !== paymentId);
+    return calculateDebts(this.expenses, others, this.info.currency, this.info.rounding);
+  }
+
   async setDeleted(id: string, deleted: boolean): Promise<void> {
     const stored = this.#entries.get(id);
     if (stored) await this.#save(id, stored.entry, deleted);
@@ -133,7 +201,7 @@ export class Party {
         const shown = this.#entries.get(id);
         if (shown) this.#set(id, { ...shown, version: saved.version });
       } catch (error) {
-        if (error instanceof ApiError && error.failure === 'conflict') {
+        if (isConflict(error)) {
           const current = error.current as RemoteRecord;
           this.#set(id, {
             version: current.version, deleted: current.deleted,
@@ -156,6 +224,26 @@ export class Party {
     this.#entries = entries;
   }
 
+  #setMember(remote: RemoteEntry): void {
+    const member = { id: remote.id, version: remote.version, ...decodeMember(remote.payload) };
+    this.members = [...this.members.filter((other) => other.id !== member.id), member].sort(byColour);
+  }
+
+  #setParty(remote: RemoteParty): void {
+    this.info = decodeParty(remote.payload);
+    this.#version = remote.version;
+    this.retentionDays = remote.retentionDays;
+    this.#remember();
+  }
+
+  /** Keeps this device's list of parties up to date. */
+  #remember(): void {
+    const known = knownParties().find((party) => party.id === this.id);
+    if (known?.name !== this.info.name || known.secret !== this.secret) {
+      rememberParty({ id: this.id, secret: this.secret, name: this.info.name });
+    }
+  }
+
   #newMember(name: string) {
     const colour = nextColour(this.members.map((member) => member.colour));
     return { id: newId(), payload: encode({ name, colour }) };
@@ -170,8 +258,8 @@ export class Party {
   #apply(snapshot: Snapshot): void {
     const info = decodeParty(snapshot.party.payload);
     const members = snapshot.members
-      .map((member) => ({ id: member.id, ...decodeMember(member.payload) }))
-      .sort((a, b) => a.colour - b.colour || (a.id < b.id ? -1 : 1));
+      .map((member) => ({ id: member.id, version: member.version, ...decodeMember(member.payload) }))
+      .sort(byColour);
     const entries = new Map<string, StoredEntry>();
     let unreadable = 0;
     for (const { id, version, deleted, payload } of snapshot.records) {
@@ -182,14 +270,13 @@ export class Party {
       }
     }
     this.info = info;
+    this.#version = snapshot.party.version;
+    this.retentionDays = snapshot.party.retentionDays;
     this.members = members;
     this.#entries = entries;
     this.unreadable = unreadable;
     this.device = snapshot.device;
     this.status = snapshot.device ? 'ready' : 'join';
-    const known = knownParties().find((party) => party.id === this.id);
-    if (snapshot.device && (known?.name !== info.name || known.secret !== this.secret)) {
-      rememberParty({ id: this.id, secret: this.secret, name: info.name });
-    }
+    if (snapshot.device) this.#remember();
   }
 }

@@ -36,6 +36,7 @@ export function decodeParty(payload: string): PartyInfo {
   const value = open(payload);
   const { currency, rounding } = value;
   check(isText(value.name) && isCurrency(currency) && isObject(value.rates ?? {}));
+  check(Object.entries(value.rates ?? {}).every(([code, rate]) => /^[A-Z]{3}$/.test(code) && isText(rate)));
   check(rounding === 'off' || rounding === 'per-expense' || rounding === 'suggested-payments');
   return { name: value.name, currency, rounding, rates: (value.rates ?? {}) as Record<string, string> };
 }

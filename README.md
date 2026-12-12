@@ -2,7 +2,7 @@
 
 A privacy-first, mobile-first way to split expenses. No login, and easy to self-host.
 
-Spence is in early development. You can create a party, share its link, add and edit equally split expenses, and settle up. Data is not encrypted yet, so whoever runs the server can read it. See [SPEC.md](SPEC.md) for the plan.
+Spence is in early development. You can create a party, share its link, split expenses equally, by shares, by amount or item by item, and settle up. Offline reading, export and the activity log are still to come. Data is not encrypted yet, so whoever runs the server can read it. See [SPEC.md](SPEC.md) for the plan.
 
 ## Run it
 

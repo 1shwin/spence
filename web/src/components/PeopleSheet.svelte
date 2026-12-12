@@ -2,11 +2,12 @@
   import { encode } from 'uqr';
   import { failureText } from '../lib/party/api';
   import { partyPath } from '../lib/party/device';
-  import type { Party } from '../lib/party/party.svelte';
+  import type { Member, Party } from '../lib/party/party.svelte';
+  import { share } from '../lib/party/share';
   import Marble from './Marble.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { party, onclose, onleave }: { party: Party; onclose: () => void; onleave: () => void } = $props();
+  let { party, onclose, onsettings }: { party: Party; onclose: () => void; onsettings: () => void } = $props();
 
   const link = $derived(location.origin + partyPath(party));
   const qr = $derived(encode(link, { border: 2 }));
@@ -15,21 +16,15 @@
   );
   let name = $state('');
   let message = $state('');
-  let leaving = $state(false);
+  /** The person whose name is being changed. */
+  let renaming = $state('');
+  let newName = $state('');
   let busy = $state(false);
   const taken = $derived(party.members.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()));
 
-  async function share() {
-    message = '';
-    try {
-      if (navigator.share) await navigator.share({ title: party.info.name, url: link });
-      else {
-        await navigator.clipboard.writeText(link);
-        message = 'Link copied.';
-      }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) message = 'Copy the link below instead.';
-    }
+  async function invite() {
+    const result = await share({ title: party.info.name, url: link });
+    message = result === 'copied' ? 'Link copied.' : result === 'failed' ? 'Copy the link below instead.' : '';
   }
 
   async function add(event: SubmitEvent) {
@@ -47,10 +42,17 @@
     }
   }
 
-  async function leave() {
+  async function rename(event: SubmitEvent, member: Member) {
+    event.preventDefault();
+    const text = newName.trim();
+    if (!text || text === member.name) {
+      renaming = '';
+      return;
+    }
+    message = '';
     try {
-      await party.leaveDevice();
-      onleave();
+      await party.renameMember(member, text);
+      renaming = '';
     } catch (error) {
       message = failureText(error);
     }
@@ -60,7 +62,18 @@
 <Sheet title="People" from="top" tint="var(--fill)" {onclose}>
   <ul>
     {#each party.members as member (member.id)}
-      <li><Marble {...member} size={36} />{member.name}{member.id === party.me ? ' (you)' : ''}</li>
+      <li>
+        <Marble name={member.name} colour={member.colour} size={36} />
+        {#if renaming === member.id}
+          <form onsubmit={(event) => rename(event, member)}>
+            <input bind:value={newName} maxlength="30" aria-label="New name for {member.name}" autocomplete="off" {@attach (input) => input.focus()} />
+            <button>Save</button>
+          </form>
+        {:else}
+          <span>{member.name}{member.id === party.me ? ' (you)' : ''}</span>
+          <button class="rename" aria-label="Rename {member.name}" onclick={() => { renaming = member.id; newName = member.name; }}>Rename</button>
+        {/if}
+      </li>
     {/each}
   </ul>
   <form onsubmit={add}>
@@ -73,22 +86,18 @@
     <h2>Invite</h2>
     <p>Anyone with this link can see and change everything in the party.</p>
     <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} /></svg>
-    <button class="share" onclick={share}>Share link</button>
+    <button class="share" onclick={invite}>Share link</button>
     <input class="url" readonly value={link} aria-label="Party link" onfocus={(e) => e.currentTarget.select()} />
   </section>
-  <section>
-    {#if leaving}
-      <p>This signs you out here and removes the link from this device. Keep a copy if you want to come back.</p>
-      <button class="link" onclick={leave}>Yes, forget it</button>
-    {:else}
-      <button class="link" onclick={() => (leaving = true)}>Forget this party on this device</button>
-    {/if}
-  </section>
+  <button class="link" onclick={onsettings}>Party settings</button>
 </Sheet>
 
 <style>
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-  li { display: flex; align-items: center; gap: 12px; font-weight: 500; overflow-wrap: anywhere; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  li span { flex: 1; }
+  li form { flex: 1; }
+  .rename { min-height: 44px; font-size: 15px; opacity: 0.75; }
+  li { min-height: 48px; display: flex; align-items: center; gap: 12px; font-weight: 500; overflow-wrap: anywhere; }
   form { display: flex; gap: 12px; border-bottom: 1.5px solid; }
   input { flex: 1; min-height: 48px; border: 0; background: none; }
   input::placeholder { color: inherit; opacity: 0.7; }
@@ -97,6 +106,6 @@
   svg { width: min(220px, 70%); margin: auto; border-radius: 16px; background: #fff; }
   path { fill: #17151a; }
   .share { min-height: 54px; border-radius: 27px; background: var(--bg); color: var(--ink); font-weight: 700; }
-  .url { width: 100%; font-size: 14px; }
+  .url { width: 100%; }
   .link { text-align: left; }
 </style>

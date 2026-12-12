@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  duplicateDraft, editDraft, evaluate, matchTotalToAmounts, newDraft, scaleAmountsToTotal, setAmount, setCurrency,
+  blankItem, duplicateDraft, editDraft, evaluate, matchTotalToAmounts, newDraft, setAdjustment, setItem, toggleItemMember, scaleAmountsToTotal, setAmount, setCurrency,
   setMethod, setPaid, setPayer, setShares, setSubtotal, toggleMember, togglePayer, type Draft, type SavedExpense,
 } from './draft';
 
@@ -89,11 +89,46 @@ describe('split method', () => {
   });
 });
 
+describe('itemised bills', () => {
+  const bill: Draft = { ...base, method: 'itemised', items: [blankItem()] };
+
+  it('needs an amount and at least one person for each item', () => {
+    expect(issues(bill)).toEqual([{ code: 'no-amount' }]);
+    const named = setItem(bill, 0, { name: 'Naan' });
+    expect(issues(named)).toEqual([{ code: 'item-no-amount', item: 0 }, { code: 'item-nobody', item: 0 }]);
+    const shared = toggleItemMember(setItem(named, 0, { amount: '90' }), 0, 'b');
+    expect(shares(shared)).toEqual({ b: 90_00 });
+    expect(issues(toggleItemMember(shared, 0, 'b'))).toEqual([{ code: 'item-nobody', item: 0 }]);
+  });
+
+  it('ignores an untouched row', () => {
+    const item = { name: '', amount: '90', sharedBy: [{ member: 'a', shares: 1 }] };
+    const draft = { ...bill, items: [item, blankItem()] };
+    expect(evaluate(draft, INR).expense?.split).toMatchObject({ items: [{ amount: 90_00 }] });
+  });
+
+  it('never turns a percentage into an amount', () => {
+    const draft = setAdjustment(setSubtotal(base, '300'), 'tax', { text: '10' });
+    expect(evaluate(draft, INR).bill).toMatchObject({ tax: 30_00, total: 330_00 });
+    expect(evaluate(setAdjustment(draft, 'tax', { type: 'amount' }), INR).bill).toMatchObject({ tax: 10_00 });
+  });
+});
+
+it('still shows shares while the payments are unfinished', () => {
+  const draft = setPaid(togglePayer(setPaid(togglePayer(setSubtotal(base, '300'), 'b'), 'b', '10'), 'c'), 'c', '5');
+  expect(shares(setPaid(draft, 'a', '1'))).toEqual({ a: 100_00, b: 100_00, c: 100_00 });
+});
+
+it('shows rounded shares when the party rounds each expense', () => {
+  expect(Object.fromEntries(evaluate(setSubtotal(base, '100'), INR, 'per-expense').shares)).toEqual({ a: 33_00, b: 33_00, c: 33_00 });
+});
+
 describe('currency', () => {
   it('keeps the digits and asks for a rate', () => {
     const draft = setCurrency(setSubtotal(base, '12.50'), USD, undefined);
     expect(draft.subtotal).toBe('12.50');
     expect(issues(draft)).toEqual([{ code: 'no-rate' }]);
+    expect(issues({ ...draft, rate: '0' })).toEqual([{ code: 'bad-amount', field: 'rate', reason: 'invalid' }]);
     expect(evaluate({ ...draft, rate: '83.25' }, INR).expense?.rate).toBe('83.25');
   });
   it('asks for a corrected amount if the decimals do not fit', () => {
