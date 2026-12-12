@@ -94,6 +94,10 @@ Two views, clearly labelled:
 
 The plan only suggests payments that follow a chain of real debts. If A owes B and B owes C, A can pay C, and the app can show why. This is sometimes more than the theoretical minimum number of payments. **[assumed]**
 
+Debts that form a loop (A owes B, B owes C, C owes A) cancel out without a payment. The plan lists these separately, and confirming one records a settlement with no payment.
+
+A payment of any other size clears the direct debt first, then chains. Anything left over means the receiver now owes the payer.
+
 Marking a plan payment as paid records the debts it clears along that chain. If an expense is edited later, an over-cleared debt becomes a debt in the other direction.
 
 ### Debt graph
