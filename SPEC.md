@@ -104,12 +104,37 @@ Marking a plan payment as paid records the debts it clears along that chain. If 
 
 ### Debt graph
 
-- People are nodes; debts are arrows, with thickness showing the amount.
-- Tap an arrow to see the expenses behind it. Tap a person to focus on their debts.
-- Switching to the plan animates chains collapsing into direct payments.
-- Marking as paid visibly removes the debts it cleared.
-- It must work for 2 people and stay readable at 10 or more on a phone.
-- A plain list shows the same information, for accessibility and quick reading. Respect reduced-motion settings.
+The graph shows the shape of the group's debts. It is there to be enjoyed, not to be the only source of any information; the list below it holds the details.
+
+- People are marbles, spaced around an oval with you at the bottom. Debts are arrows, with thickness suggesting the amount.
+- No names or amounts appear on the arrows. Marbles show an initial.
+- It sits at the top of the main screen and must suit groups of 2 to at least 16. Marbles and arrows get smaller and thinner as the group grows.
+- Tapping a marble switches the balance and list to that person and quietens everyone else. Tapping again returns to you.
+
+Arrows move and merge; they never fade in or out:
+
+- **Debts to plan:** each debt splits into the parts that belong to each payment. Those parts slide together and become the payment's arrow. Going back reverses this, even midway.
+- **Opening a payment:** its arrow bends back through the people it passes.
+- **Paying:** a marble carries the money along each route and the arrow shortens behind it.
+- **New debts** grow out of the person who owes. Removed debts shorten into the person owed.
+- **All settled:** the marbles gather in the middle.
+
+## Visual style
+
+- Black and white, except for people. Each person has one colour everywhere in the app.
+- Colour is never the only signal: lists always use names.
+- One font, Figtree, served by Spence itself.
+- Light and dark themes follow the device.
+- **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
+- Your own debts come first. Debts between other people are collapsed into one line.
+- "Mark as paid" is inside an opened payment, which also prevents accidental taps.
+
+### Motion
+
+- Marbles and arrows move on springs, with a slight overshoot. Text, typing and panels use short movements without bounce.
+- Every animation can be interrupted or reversed, and none blocks input.
+- Motion explains a change; nothing moves just for decoration while idle.
+- With reduced motion turned on, changes are immediate.
 
 ## Main UX targets
 
