@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { formatMoney } from '../lib/form/amount';
+  import { formatMoney, validRate } from '../lib/form/amount';
+  import { paidText } from '../lib/party/describe';
   import { calculateBill, type RoundingMode } from '../lib/money';
   import { failureText } from '../lib/party/api';
   import type { Entry } from '../lib/party/codec';
@@ -25,7 +26,9 @@
   let adding = $state('');
 
   const codes = $derived([...new Set([...Object.keys(party.info.rates), ...(adding ? [adding] : [])])]);
-  const validRate = (text: string) => /^\d{1,9}(\.\d{1,9})?$/.test(text) && Number(text) > 0;
+  const unsaved = $derived(
+    name !== party.info.name || Object.entries(rates).some(([code, rate]) => rate && rate !== party.info.rates[code]),
+  );
 
   async function attempt(action: () => Promise<unknown>, done = 'Saved.') {
     message = '';
@@ -55,20 +58,20 @@
     return {
       id,
       text: payment
-        ? `Payment from ${person(payment.from)} to ${person(payment.to)}, ${formatMoney(payment.amountPaid, party.info.currency)}`
+        ? `Payment from ${person(payment.from)} to ${person(payment.to)}, ${paidText(entry.settlement, party.info.currency)}`
         : 'Debts cancelled out',
     };
   }
 </script>
 
-<Sheet title="Party settings" from="top" tint="var(--fill)" {onclose}>
+<Sheet title="Party settings" from="top" tint="var(--fill)" {unsaved} {onclose}>
   <p class="message" role="status">{message}</p>
 
-  <form onsubmit={(event) => { event.preventDefault(); attempt(() => party.saveSettings({ name: name.trim() })); }}>
+  <form onsubmit={(event) => { event.preventDefault(); name = name.trim(); attempt(() => party.saveSettings({ name })); }}>
     <h3><label for="party-name">Name</label></h3>
     <div class="line">
       <input id="party-name" bind:value={name} maxlength="40" autocomplete="off" />
-      {#if name.trim() && name.trim() !== party.info.name}<button>Save</button>{/if}
+      {#if name.trim() && name.trim() !== party.info.name}<button class="chip">Save</button>{/if}
     </div>
   </form>
 
@@ -107,7 +110,7 @@
         <label for="rate-{code}">1 {code} in {party.info.currency.code}</label>
         <input id="rate-{code}" class="rate" inputmode="decimal" autocomplete="off" maxlength="18" value={text}
           oninput={(event) => (rates[code] = event.currentTarget.value.trim().replace(',', '.'))} />
-        {#if text !== (party.info.rates[code] ?? '')}<button disabled={!validRate(text)}>Save</button>{/if}
+        {#if text !== (party.info.rates[code] ?? '')}<button class="chip" disabled={!validRate(text)}>Save</button>{/if}
       </form>
     {/each}
     <select class="add" aria-label="Add a currency" value="" onchange={(event) => { adding = event.currentTarget.value; event.currentTarget.value = ''; }}>
@@ -135,7 +138,7 @@
     <section>
       <h3>Recently deleted</h3>
       {#each party.deleted.map(describe) as { id, text } (id)}
-        <div class="line"><span>{text}</span><button onclick={() => attempt(() => party.setDeleted(id, false), 'Restored.')}>Restore</button></div>
+        <div class="line"><span>{text}</span><button class="chip" onclick={() => attempt(() => party.setDeleted(id, false), 'Restored.')}>Restore</button></div>
       {/each}
       <p class="soft">These are erased 30 days after they were deleted.</p>
     </section>
@@ -145,9 +148,9 @@
     <h3>This device</h3>
     {#if leaving}
       <p>This signs you out here and removes the link from this device. Keep a copy if you want to come back.</p>
-      <button class="link" onclick={() => attempt(async () => { await party.leaveDevice(); onleave(); }, '')}>Yes, forget it</button>
+      <button class="chip" onclick={() => attempt(async () => { await party.leaveDevice(); onleave(); }, '')}>Yes, forget it</button>
     {:else}
-      <button class="link" onclick={() => (leaving = true)}>Forget this party</button>
+      <button class="chip" onclick={() => (leaving = true)}>Forget this party</button>
     {/if}
   </section>
 </Sheet>
@@ -158,7 +161,6 @@
   .message { position: sticky; top: 0; z-index: 1; min-height: 24px; background: var(--ink); }
   .line { display: flex; align-items: center; gap: 12px; min-height: 50px; }
   .line > span, .line > label { flex: 1; overflow-wrap: anywhere; }
-  .line button { min-height: 44px; padding: 0 4px; font-weight: 700; }
   input:not([type='radio']), select { min-height: 44px; border: 0; border-bottom: 1.5px solid; border-radius: 0; background: none; }
   input:not([type='radio']):not(.rate) { flex: 1; }
   .rate { width: 110px; text-align: right; }
@@ -168,5 +170,5 @@
   .choice { display: flex; gap: 14px; padding: 8px 0; cursor: pointer; }
   .choice input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--bg); }
   .soft { opacity: 0.75; font-size: 15px; }
-  .link { text-align: left; }
+  section > .chip { justify-self: start; }
 </style>

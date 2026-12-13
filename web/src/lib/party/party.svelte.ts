@@ -1,3 +1,4 @@
+import type { ReadyPayment } from '../form/payment';
 import type { SavedExpense } from '../form/draft';
 import {
   balances, calculateDebts, clearsForPayment, suggestPlan, type Debt, type MemberId, type Payment,
@@ -131,6 +132,14 @@ export class Party {
     return this.saveSettings({ rates: { ...this.info.rates, [code]: rate } });
   }
 
+  /**
+   * Makes the first rate used for a currency the party's. If that fails, whatever
+   * was saved with it still has its own copy.
+   */
+  rememberRate(code: string, rate: string): void {
+    if (!this.info.rates[code]) this.setRate(code, rate).catch(() => {});
+  }
+
   async leaveDevice(): Promise<void> {
     if (this.device) await api.leave(this.id, this.device.id);
     forgetParty(this.id);
@@ -157,27 +166,27 @@ export class Party {
 
   /** Records a payment of any amount, or corrects one, working out which debts it clears. */
   async savePayment(
-    payment: { from: MemberId; to: MemberId; amount: number; date: string }, opened?: SavedSettlement,
+    { from, to, amount, ...details }: ReadyPayment, opened?: SavedSettlement,
   ): Promise<SavedSettlement> {
     if (opened) {
       const current = this.settlements.find((other) => other.id === opened.id);
       if (JSON.stringify(current) !== JSON.stringify(opened)) throw new ApiError('conflict');
     }
-    const { from, to, amount, date } = payment;
     const same = opened?.payment;
-    if (opened && same && same.from === from && same.to === to && same.amountPaid === amount) {
-      const moved = { ...opened, date };
-      await this.restorePayment(moved);
-      return moved;
-    }
     // Paying exactly what was suggested also settles any difference from rounding.
-    const planned = opened ? undefined : this.planned(from, to);
-    const exact = planned?.amountPaid === amount ? planned : undefined;
-    const settlement: SavedSettlement = {
-      id: opened?.id ?? newId(), created: opened?.created ?? Date.now(), date,
-      payment: { from, to, amountPaid: amount, amountCleared: exact?.amountCleared ?? amount },
-      clears: exact?.clears ?? clearsForPayment(this.debtsWithout(opened?.id), from, to, amount),
-    };
+    const planned = opened || details.foreign ? undefined : this.planned(from, to);
+    let settlement: SavedSettlement;
+    if (same && same.from === from && same.to === to && same.amountPaid === amount) {
+      settlement = { ...details, payment: same, clears: opened.clears };
+    } else if (planned?.amountPaid === amount) {
+      settlement = { ...details, payment: { from, to, amountPaid: amount, amountCleared: planned.amountCleared }, clears: planned.clears };
+    } else {
+      settlement = {
+        ...details,
+        payment: { from, to, amountPaid: amount, amountCleared: amount },
+        clears: clearsForPayment(this.debtsWithout(opened?.id), from, to, amount),
+      };
+    }
     await this.restorePayment(settlement);
     return settlement;
   }

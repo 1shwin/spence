@@ -1,6 +1,7 @@
 import { formatMoney } from '../form/amount';
 import type { SavedExpense } from '../form/draft';
 import { breakDownExpense, type Currency, type MemberId, type RoundingMode } from '../money';
+import type { SavedSettlement } from './codec';
 
 export const joinNames = (names: string[]) =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -24,3 +25,11 @@ export function sharesOf(expense: SavedExpense, party: Currency, rounding: Round
 export const percentOrAmount = (
   adjustment: SavedExpense['tax'], currency: Currency,
 ) => !adjustment ? 'None' : adjustment.type === 'percent' ? `${adjustment.percent}%` : formatMoney(adjustment.amount, currency);
+
+/** What changed hands, in the currency it was paid in. */
+export const paidText = ({ payment, foreign }: SavedSettlement, party: Currency) =>
+  foreign ? formatMoney(foreign.amount, foreign.currency) : payment ? formatMoney(payment.amountPaid, party) : '';
+
+/** The fields that are not the same in two versions: label, mine, theirs. */
+export const differencesBetween = (mine: Record<string, string>, theirs: Record<string, string>): string[][] =>
+  Object.keys(mine).filter((key) => mine[key] !== theirs[key]).map((key) => [key, mine[key]!, theirs[key]!]);

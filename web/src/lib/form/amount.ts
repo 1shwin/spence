@@ -77,11 +77,24 @@ function group(digits: string, currency: Currency): string {
     : digits.replace(/(\d)(?=(\d{3})+$)/g, '$1,');
 }
 
-export function formatMoney(value: number, currency: Currency): string {
+/** Explains why an amount could not be read. */
+export function amountProblem(error: AmountError, currency: Currency): string {
+  if (error === 'decimals') return `${currency.code} amounts have ${currency.decimals || 'no'} decimals.`;
+  if (error === 'unclear') return 'This amount could be read two ways. Type it without separators.';
+  return 'This is not an amount.';
+}
+
+export const validRate = (text: string) => /^\d{1,9}(\.\d{1,9})?$/.test(text) && Number(text) > 0;
+
+/** The symbol that goes before an amount, with a space if it is made of letters. */
+export function symbolOf(currency: Currency): string {
   const symbol =
     new Intl.NumberFormat('en', { style: 'currency', currency: currency.code, currencyDisplay: 'narrowSymbol' })
       .formatToParts(0)
       .find((part) => part.type === 'currency')?.value ?? currency.code;
-  const space = /[A-Za-z]$/.test(symbol) ? ' ' : '';
-  return (value < 0 ? '−' : '') + symbol + space + amountText(Math.abs(value), currency);
+  return /[A-Za-z]$/.test(symbol) ? `${symbol} ` : symbol;
+}
+
+export function formatMoney(value: number, currency: Currency): string {
+  return (value < 0 ? '−' : '') + symbolOf(currency) + amountText(Math.abs(value), currency);
 }

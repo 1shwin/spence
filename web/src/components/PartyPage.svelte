@@ -8,8 +8,9 @@
     breakDownExpense, calculateBill, paymentRoutes, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
   } from '../lib/money';
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
-  import { joinNames as list, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
-  import { loadUnfinished } from '../lib/party/device';
+  import { joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
+  import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
+  import { loadUnfinished, type Unfinished } from '../lib/party/device';
   import { share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
   import { arrowKey, type Scene } from '../lib/graph/graph';
@@ -41,10 +42,13 @@
   /** The debt showing its expenses, within an opened balance. */
   let openDebt = $state<string | null>(null);
   let showOthers = $state(false);
-  let sheet = $state.raw<{ draft: Draft; opened: SavedExpense | undefined; resumed?: boolean } | null>(null);
-  let paymentSheet = $state.raw<{ opened: SavedSettlement | undefined } | null>(null);
-  /** A new expense set aside while recording a payment. */
-  let parked = $state.raw<Draft | null>(null);
+  type Entry =
+    | { kind: 'expense'; draft: Draft; opened?: SavedExpense | undefined; resumed?: boolean }
+    | { kind: 'payment'; draft: PaymentDraft; opened?: SavedSettlement | undefined; resumed?: boolean };
+  /** The expense or payment being written. */
+  let sheet = $state.raw<Entry | null>(null);
+  /** New ones set aside by switching between an expense and a payment. */
+  let parked = $state.raw<{ expense?: Draft | undefined; payment?: PaymentDraft | undefined }>({});
   let switching = $state(false);
   let panel = $state<'people' | 'settings' | null>(null);
   let query = $state('');
@@ -105,9 +109,9 @@
       matches(expense, words));
     const settlements = party.settlements.filter((settlement) => {
       const { payment, clears } = settlement;
-      const paid = payment ? money(payment.amountPaid) : '';
+      const paid = paidText(settlement, party.info.currency);
       return (!focus || (payment ? [payment] : clears).some(involves)) &&
-        has(`payment ${settlementName(settlement)} ${paid} ${paid.replaceAll(',', '')}`, words);
+        has(`payment ${settlementName(settlement)} ${settlement.notes ?? ''} ${paid} ${paid.replaceAll(',', '')}`, words);
     });
     const entry = <T extends { id: string; date: string; created: number }>({ id, date, created }: T) => ({ id, date, created });
     return [
@@ -126,6 +130,14 @@
       net: party.balances.get(member.id) ?? 0,
       debts: party.debts.filter((debt) => debt.from === member.id || debt.to === member.id),
     })));
+  /** Such as "3 expenses and 1 payment". */
+  function countSources(sources: DebtSource[]): string {
+    const count = (type: DebtSource['type']) => {
+      const n = sources.filter((source) => source.type === type).length;
+      return n ? [`${n} ${type === 'expense' ? 'expense' : 'payment'}${n > 1 ? 's' : ''}`] : [];
+    };
+    return list([...count('expense'), ...count('settlement')]);
+  }
   const unsettled = $derived(people.filter((person) => person.debts.length));
   const settledPeople = $derived(people.filter((person) => !person.debts.length));
   const plan = $derived({
@@ -180,11 +192,14 @@
     checked = true;
     const unfinished = loadUnfinished(party.id);
     if (unfinished) {
-      offer(`Unfinished: ${unfinished.draft.title || 'an expense'}`, 'Continue', () => {
-        sheet = { draft: unfinished.draft, opened: unfinished.opened ?? undefined, resumed: true };
-      });
+      const what = unfinished.kind === 'payment' ? 'a payment' : unfinished.draft.title || 'an expense';
+      offer(`Unfinished: ${what}`, 'Continue', () => resume(unfinished));
     }
   });
+
+  function resume({ kind, draft, opened }: Unfinished) {
+    sheet = { kind, draft, opened: opened ?? undefined, resumed: true } as Entry;
+  }
 
   async function attempt(action: () => Promise<unknown>) {
     try {
@@ -231,33 +246,39 @@
     graph?.bump(member);
   }
 
-  function add() {
-    sheet = {
-      resumed: parked !== null,
-      draft: parked ?? newDraft({
-        id: newId(), created: Date.now(), date: today(), currency: party.info.currency,
-        payer: party.me, members: party.members.map((member) => member.id),
-      }),
-      opened: undefined,
-    };
-    parked = null;
+  function add(kind: Entry['kind'] = 'expense') {
+    const start = { id: newId(), created: Date.now(), date: today(), currency: party.info.currency };
+    sheet = kind === 'expense'
+      ? {
+          kind, resumed: parked.expense !== undefined,
+          draft: parked.expense ?? newDraft({ ...start, payer: party.me, members: party.members.map((member) => member.id) }),
+        }
+      : { kind, resumed: parked.payment !== undefined, draft: parked.payment ?? newPayment({ ...start, from: party.me }) };
+    parked = { ...parked, [kind]: undefined };
   }
 
   /** Swaps one panel for the other in place, keeping any expense being written. */
-  async function swap(change: () => void) {
+  async function swap(to: Entry['kind'], aside: typeof parked) {
     switching = true;
-    change();
+    parked = { ...parked, ...aside };
+    add(to);
     await tick();
     switching = false;
   }
 
   function edit(expense: SavedExpense) {
-    sheet = { draft: editDraft(expense), opened: expense };
+    sheet = { kind: 'expense', draft: editDraft(expense), opened: expense };
   }
 
   function duplicate(expense: SavedExpense) {
     const rate = party.info.rates[expense.currency.code];
-    sheet = { draft: duplicateDraft(expense, { id: newId(), created: Date.now(), date: today(), rate }), opened: undefined };
+    sheet = { kind: 'expense', draft: duplicateDraft(expense, { id: newId(), created: Date.now(), date: today(), rate }) };
+  }
+
+  function duplicatePayment(settlement: SavedSettlement) {
+    const draft = editPayment(settlement, party.info.currency);
+    const rate = party.info.rates[draft.currency.code] ?? draft.rate;
+    sheet = { kind: 'payment', draft: { ...draft, rate, id: newId(), created: Date.now(), date: today() } };
   }
 
   function saved(expense: SavedExpense, previous: SavedExpense | undefined) {
@@ -290,7 +311,7 @@
   }
 
   function savedPayment(payment: SavedSettlement, previous: SavedSettlement | undefined) {
-    paymentSheet = null;
+    sheet = null;
     query = '';
     focus = open = null;
     tab = 'history';
@@ -311,16 +332,28 @@
 
 <svelte:head><title>{party.info.name ? `${party.info.name} · Spence` : 'Spence'}</title></svelte:head>
 
-{#snippet debtRow(debt: SourcedDebt)}
+{#snippet debtRow(debt: SourcedDebt, person: string)}
   {@const key = arrowKey(debt.from, debt.to)}
-  <button class="row debt" aria-expanded={openDebt === key} onclick={() => (openDebt = openDebt === key ? null : key)}>
-    <span>{name(debt.from, true)} {debt.from === party.me ? 'owe' : 'owes'} {name(debt.to)}</span>
+  {@const shown = openDebt === key}
+  <button class="row debt" aria-expanded={shown} onclick={() => (openDebt = shown ? null : key)}>
+    <Marble {...marble(debt.from === person ? debt.to : debt.from)} />
+    <span>
+      {name(debt.from, true)} {debt.from === party.me ? 'owe' : 'owes'} {name(debt.to)}
+      <small>From {countSources(debt.sources)}</small>
+    </span>
     <em>{money(debt.amount)}</em>
+    <i class="chevron"></i>
   </button>
-  {#if openDebt === key}
+  {#if shown}
     <div class="sources" transition:slide={moving} {@attach reveal}>
       {#each debt.sources as source (source.recordId)}
-        <p><span>{sourceName(source)}</span><span>{money(source.amount)}</span></p>
+        <p>
+          <span>
+            {sourceName(source)}{source.amount < 0 && source.type === 'expense'
+              ? `, where ${name(debt.to)} owed ${name(debt.from)}` : ''}
+          </span>
+          <span>{money(source.amount)}</span>
+        </p>
       {/each}
     </div>
   {/if}
@@ -332,7 +365,7 @@
   <button class="row payment" aria-expanded={open === settlement.id} onclick={() => toggle(settlement.id)}>
     <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
     <span>{settlementName(settlement)}</span>
-    {#if payment}<em>{money(payment.amountPaid)}</em>{/if}
+    {#if payment}<em>{paidText(settlement, party.info.currency)}</em>{/if}
   </button>
   {#if open === settlement.id}
     <div class="info" transition:slide={moving} {@attach reveal}>
@@ -341,8 +374,15 @@
       {:else if routes.some((route) => route.people.length > 2)}
         {#each routes as route (route.people.join())}<p><span>{explain(route, true)}</span><span>{money(route.amount)}</span></p>{/each}
       {/if}
+      {#if payment && settlement.foreign}
+        <p>Counted as {money(payment.amountPaid)}, at {settlement.foreign.rate} {party.info.currency.code} for 1 {settlement.foreign.currency.code}.</p>
+      {/if}
+      {#if settlement.notes}<p class="notes">{settlement.notes}</p>{/if}
       <div class="actions">
-        {#if payment}<button class="quiet" onclick={() => (paymentSheet = { opened: settlement })}>Edit</button>{/if}
+        {#if payment}
+          <button class="quiet" onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
+          <button class="quiet" onclick={() => duplicatePayment(settlement)}>Duplicate</button>
+        {/if}
         <button class="quiet" onclick={() => remove(settlement.id, payment ? 'Payment deleted' : 'Debts put back')}>{payment ? 'Delete' : 'Undo'}</button>
       </div>
     </div>
@@ -405,7 +445,7 @@
   <main>
     <header>
       <button class="party" onclick={onhome} aria-label="All parties, now in {party.info.name}">{party.info.name}</button>
-      <button class="quiet" onclick={() => (panel = 'people')}>{party.members.length > 1 ? 'People' : 'Invite people'}</button>
+      <button class="quiet" onclick={() => (panel = 'people')}>{party.members.length > 1 ? 'Manage' : 'Invite people'}</button>
     </header>
     <div class="balance">
       <span class="dim">
@@ -416,13 +456,6 @@
       <div class="big"><Roll text={money(Math.abs(balance))} /></div>
     </div>
     <Graph bind:this={graph} people={ordered} {scene} {focus} onfocus={look} />
-
-    <div class="tabs" role="group" aria-label="View">
-      <span class="pill" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
-      {#each tabs as [key, label] (key)}
-        <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
-      {/each}
-    </div>
 
     <div class="list" bind:this={listBox}>
       {#if party.unreadable}
@@ -484,19 +517,21 @@
       {:else if tab === 'balances'}
         {#each unsettled as person (person.id)}
           {@const shown = focus === person.id || open === `person:${person.id}`}
-          <div transition:slide={moving} animate:flip={moving}>
+          <div class="person" class:shown transition:slide={moving} animate:flip={moving}>
             <button class="row" aria-expanded={shown} onclick={() => togglePerson(person.id)}>
               <Marble name={person.name} colour={person.colour} />
               <span>
                 {name(person.id, true)}
                 {person.net < 0 ? (person.id === party.me ? 'owe' : 'owes')
                   : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed' : 'even'}`}
+                <small>{person.debts.length} {person.debts.length > 1 ? 'debts' : 'debt'}</small>
               </span>
               <em>{money(Math.abs(person.net))}</em>
+              <i class="chevron"></i>
             </button>
             {#if shown}
-              <div class="info" transition:slide={moving} {@attach reveal}>
-                {#each person.debts as debt (arrowKey(debt.from, debt.to))}{@render debtRow(debt)}{/each}
+              <div class="debts" transition:slide={moving} {@attach reveal}>
+                {#each person.debts as debt (arrowKey(debt.from, debt.to))}{@render debtRow(debt, person.id)}{/each}
               </div>
             {/if}
           </div>
@@ -547,20 +582,26 @@
           <span>{toast.text}</span>{#if toast.action}<button onclick={act}>{toast.action}</button>{/if}
         </div>
       {/if}
-      <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={add}></button>
+      <div class="bar">
+        <div class="tabs" role="group" aria-label="View">
+          <span class="pill" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
+          {#each tabs as [key, label] (key)}
+            <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
+          {/each}
+        </div>
+        <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
+      </div>
     </div>
   </main>
 
-  {#if sheet}
+  {#if sheet?.kind === 'expense'}
     <ExpenseSheet {party} start={sheet.draft} opened={sheet.opened} resumed={sheet.resumed ?? false} tint={css(me)} instant={switching}
-      onswitch={sheet.opened || party.members.length < 2 ? undefined
-        : (draft) => swap(() => { parked = draft; sheet = null; paymentSheet = { opened: undefined }; })}
+      onswitch={sheet.opened || party.members.length < 2 ? undefined : (draft) => swap('payment', { expense: draft ?? undefined })}
       onclose={() => (sheet = null)} onsaved={saved} />
-  {/if}
-  {#if paymentSheet}
-    <PaymentSheet {party} opened={paymentSheet.opened} tint={paymentSheet.opened ? 'var(--fill)' : css(me)} instant={switching}
-      onswitch={paymentSheet.opened ? undefined : () => swap(() => { paymentSheet = null; add(); })}
-      onclose={() => (paymentSheet = null)} onsaved={savedPayment} />
+  {:else if sheet?.kind === 'payment'}
+    <PaymentSheet {party} start={sheet.draft} opened={sheet.opened} resumed={sheet.resumed ?? false} tint={css(me)} instant={switching}
+      onswitch={sheet.opened ? undefined : (draft) => swap('expense', { payment: draft ?? undefined })}
+      onclose={() => (sheet = null)} onsaved={savedPayment} />
   {/if}
   {#if panel === 'people'}
     <PeopleSheet {party} onclose={() => (panel = null)} onsettings={() => (panel = 'settings')} />
@@ -579,13 +620,14 @@
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
   header .quiet { flex: none; }
   .big { font-size: clamp(34px, 12vw, 46px); font-weight: 700; letter-spacing: -0.03em; }
-  .tabs { position: relative; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 22px; background: var(--fill); }
-  .tabs button { position: relative; height: 44px; font-size: 15px; font-weight: 600; transition: color 0.2s; }
+  .bar { width: 100%; display: flex; align-items: center; gap: 12px; }
+  .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 25px; background: var(--fill); }
+  .tabs button { position: relative; height: 50px; font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color 0.2s; }
   .tabs [aria-pressed='true'] { color: var(--bg); }
-  .pill { position: absolute; inset: 0 auto 0 0; width: 33.333%; border-radius: 22px; background: var(--ink); transition: transform 0.45s var(--spring); }
+  .pill { position: absolute; inset: 0 auto 0 0; width: 33.333%; border-radius: 25px; background: var(--ink); transition: transform 0.45s var(--spring); }
   .list {
-    flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 6px 8px 150px;
-    mask-image: linear-gradient(#000 calc(100% - 120px), transparent calc(100% - 70px));
+    flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 10px 8px 160px;
+    mask-image: linear-gradient(transparent, #000 10px calc(100% - 125px), transparent calc(100% - 80px));
   }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
@@ -595,10 +637,19 @@
   .paid { flex: none; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--fill); font-size: 15px; font-weight: 600; transition: scale 0.3s var(--spring); }
   .paid:active { scale: 0.9; }
   .payment, .loop { color: var(--dim); }
-  .row.debt { min-height: 44px; gap: 8px; color: var(--ink); font-size: 15px; }
-  .debt > span:first-child { flex: 1; }
-  .debt em { font-weight: 500; }
-  .sources { padding: 0 0 8px 12px; border-left: 2px solid var(--line); }
+  small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
+  .chevron { flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate 0.3s var(--spring), margin 0.2s; }
+  [aria-expanded='true'] > .chevron { rotate: 225deg; margin-top: 4px; }
+  .person { margin: 0 -8px 4px; padding: 0 8px; border-radius: 20px; transition: background-color 0.2s; }
+  .person.shown { background: var(--fill); }
+  .person .row { padding: 6px 0; }
+  /* Keeps whose debts these are in view while scrolling through them. */
+  .person.shown > .row { position: sticky; top: 0; z-index: 1; border-radius: 20px; background: var(--fill); }
+  .debts { padding: 0 0 8px 14px; }
+  .debt { border-top: 1px solid var(--line); font-size: 15px; }
+  .sources { padding: 10px 12px; margin: 0 0 10px 38px; border-radius: 14px; background: var(--bg); color: var(--dim); font-size: 15px; line-height: 1.4; }
+  .sources p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  .sources p span:last-child { flex: none; }
   .loop { padding: 8px 0 8px 38px; line-height: 1.4; font-size: 15px; }
   .info { padding: 0 0 12px 38px; color: var(--dim); font-size: 15px; line-height: 1.4; }
   .info p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
@@ -623,8 +674,8 @@
     border-radius: 24px; background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 500;
   }
   .toast button { min-height: 48px; padding: 0 4px 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-  .add { position: relative; width: 62px; height: 62px; border-radius: 50%; transition: scale 0.4s var(--spring); }
+  .add { position: relative; flex: none; width: 66px; height: 66px; border-radius: 50%; transition: scale 0.4s var(--spring); }
   .add:active { scale: 0.9; }
-  .add::before, .add::after { content: ''; position: absolute; left: 20px; right: 20px; top: 29.5px; height: 3px; border-radius: 2px; background: currentColor; }
+  .add::before, .add::after { content: ''; position: absolute; left: 21px; right: 21px; top: 31.5px; height: 3px; border-radius: 2px; background: currentColor; }
   .add::after { rotate: 90deg; }
 </style>

@@ -70,7 +70,7 @@ Payload contents:
 - **Party:** name, default currency, rates, rounding mode
 - **Member:** name
 - **Expense:** title, notes, date, currency, rate used, payers with amounts, split method and inputs, items, discount, tax
-- **Settlement:** from, to, amount paid, amount cleared, list of debts cleared, date
+- **Settlement:** from, to, amount paid, amount cleared, list of debts cleared, date, notes, and the original amount, currency and rate if it was paid in another currency
 - **Activity:** who, what, when
 
 Writes send the version they were based on. If it is out of date, the server rejects the write and the client shows the newer version.
@@ -127,7 +127,10 @@ Arrows move and merge; they never fade in or out:
 - Light and dark themes follow the device.
 - **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
-- The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for the expense.
+- The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
+- Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
+- Anything that expands has a chevron and says what is inside, such as "3 debts" or "From 2 expenses".
+- The tabs sit at the bottom, within reach, beside a taller plus button.
 - You come first. Suggested payments between other people are collapsed into one line.
 - "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
 - The add button is in your own colour.
@@ -212,6 +215,7 @@ When every amount has been typed and the total no longer matches, offer two butt
 - Recorded payments never change because an expense did. If the edit affects a debt that was already paid, say so: "Leo already paid this. Sam will owe Leo ₹200."
 - Save only when something has changed.
 - If someone else saved first, keep the draft and show the fields that differ, with both values. Never combine numbers from two versions automatically.
+- Closing a form with unsaved changes asks first.
 - Keep an unsaved draft on the device if the app is closed or goes offline. Reopening it checks for a newer version first.
 - Each edit adds the old and new values to the activity log. Restoring writes a new version and does not erase history.
 

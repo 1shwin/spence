@@ -1,6 +1,6 @@
 import type { SavedExpense } from '../form/draft';
 import {
-  assertSettlement, breakDownExpense, minorPerMajor, type Currency, type MemberId, type RoundingMode, type Settlement,
+  assertSettlement, breakDownExpense, convert, minorPerMajor, type Currency, type MemberId, type RoundingMode, type Settlement,
 } from '../money';
 
 /**
@@ -26,6 +26,9 @@ export interface MemberInfo {
 export interface SavedSettlement extends Settlement {
   date: string;
   created: number;
+  notes?: string;
+  /** What changed hands, if it was not in the party's currency. */
+  foreign?: { amount: number; currency: Currency; rate: string };
 }
 
 export type Entry = { type: 'expense'; expense: SavedExpense } | { type: 'settlement'; settlement: SavedSettlement };
@@ -61,9 +64,15 @@ export function decodeEntry(id: string, payload: string, partyCurrency: Currency
   check(value.type === 'settlement');
   const settlement = value.settlement as SavedSettlement;
   check(isObject(settlement) && settlement.id === id && isDate(settlement.date) && isCount(settlement.created));
-  const { payment } = settlement;
+  const { payment, notes, foreign } = settlement;
+  check(notes === undefined || isText(notes));
   check(payment === null || (isObject(payment) && isText(payment.from) && isText(payment.to)));
   check(isList(settlement.clears, (d) => isObject(d) && isText(d.from) && isText(d.to) && isCount(d.amount)));
+  if (foreign !== undefined) {
+    check(payment !== null && isObject(foreign) && isCount(foreign.amount) && isCurrency(foreign.currency) && isText(foreign.rate));
+    // The amount shown must be the amount counted.
+    check(convert(foreign.amount, foreign.currency, partyCurrency, foreign.rate) === payment.amountPaid);
+  }
   assertSettlement(settlement);
   return { type: 'settlement', settlement };
 }

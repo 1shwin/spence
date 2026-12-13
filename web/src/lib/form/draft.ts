@@ -2,7 +2,7 @@ import {
   allocateEvenly, breakDownExpense, calculateBill, MoneyError,
   type Adjustment, type Bill, type Currency, type Expense, type MemberId, type RoundingMode, type Split,
 } from '../money';
-import { amountText, parseAmount, type AmountError } from './amount';
+import { amountText, parseAmount, validRate, type AmountError } from './amount';
 
 /** An expense as it is stored in a party. */
 export interface SavedExpense extends Expense {
@@ -237,7 +237,7 @@ export function setAdjustment(draft: Draft, kind: 'discount' | 'tax', change: Pa
 }
 
 /** Changes the currency without touching any digits. `rate` is the party's rate for it. */
-export function setCurrency(draft: Draft, currency: Currency, rate: string | undefined): Draft {
+export function setCurrency<T extends { currency: Currency; rate: string }>(draft: T, currency: Currency, rate: string | undefined): T {
   if (currency.code === draft.currency.code) return draft;
   return { ...draft, currency, rate: rate ?? '' };
 }
@@ -300,7 +300,7 @@ export function evaluate(draft: Draft, partyCurrency: Currency, rounding: Roundi
   const tax = readAdjustment(draft.tax, 'tax', read, issues);
   const foreign = draft.currency.code !== partyCurrency.code;
   if (foreign && !draft.rate) issues.push({ code: 'no-rate' });
-  else if (foreign && (!/^\d{1,9}(\.\d{1,9})?$/.test(draft.rate) || Number(draft.rate) === 0)) {
+  else if (foreign && !validRate(draft.rate)) {
     issues.push({ code: 'bad-amount', field: 'rate', reason: 'invalid' });
   }
   result.split = split;

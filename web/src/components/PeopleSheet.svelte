@@ -20,6 +20,9 @@
   let renaming = $state('');
   let newName = $state('');
   let busy = $state(false);
+  const unsaved = $derived(Boolean(
+    name.trim() || (renaming && newName.trim() && newName.trim() !== party.member(renaming).name),
+  ));
   const taken = $derived(party.members.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()));
 
   async function invite() {
@@ -59,7 +62,8 @@
   }
 </script>
 
-<Sheet title="People" from="top" tint="var(--fill)" {onclose}>
+<Sheet title="Manage party" from="top" tint="var(--fill)" {unsaved} {onclose}>
+  <h2>People</h2>
   <ul>
     {#each party.members as member (member.id)}
       <li>
@@ -71,7 +75,7 @@
           </form>
         {:else}
           <span>{member.name}{member.id === party.me ? ' (you)' : ''}</span>
-          <button class="rename" aria-label="Rename {member.name}" onclick={() => { renaming = member.id; newName = member.name; }}>Rename</button>
+          <button class="chip" aria-label="Rename {member.name}" onclick={() => { renaming = member.id; newName = member.name; }}>Rename</button>
         {/if}
       </li>
     {/each}
@@ -86,26 +90,28 @@
     <h2>Invite</h2>
     <p>Anyone with this link can see and change everything in the party.</p>
     <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} /></svg>
-    <button class="share" onclick={invite}>Share link</button>
+    <button class="save" onclick={invite}>Share link</button>
     <input class="url" readonly value={link} aria-label="Party link" onfocus={(e) => e.currentTarget.select()} />
   </section>
-  <button class="link" onclick={onsettings}>Party settings</button>
+  <section>
+    <h2>Settings</h2>
+    <p>Name, rounding, currencies, how long it is kept, and deleted entries.</p>
+    <button class="chip settings" onclick={onsettings}>Party settings</button>
+  </section>
 </Sheet>
 
 <style>
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   li span { flex: 1; }
   li form { flex: 1; }
-  .rename { min-height: 44px; font-size: 15px; opacity: 0.75; }
   li { min-height: 48px; display: flex; align-items: center; gap: 12px; font-weight: 500; overflow-wrap: anywhere; }
   form { display: flex; gap: 12px; border-bottom: 1.5px solid; }
   input { flex: 1; min-height: 48px; border: 0; background: none; }
   input::placeholder { color: inherit; opacity: 0.7; }
   form button { padding: 0 8px; font-weight: 700; }
-  section { display: grid; gap: 14px; }
+  section { display: grid; gap: 14px; margin-top: 12px; }
   svg { width: min(220px, 70%); margin: auto; border-radius: 16px; background: #fff; }
   path { fill: #17151a; }
-  .share { min-height: 54px; border-radius: 27px; background: var(--bg); color: var(--ink); font-weight: 700; }
   .url { width: 100%; }
-  .link { text-align: left; }
+  .settings { justify-self: start; }
 </style>
