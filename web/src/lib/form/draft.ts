@@ -33,7 +33,7 @@ export interface Draft {
   currency: Currency;
   rate: string;
   method: Method;
-  /** The bill before discount and tax. Not used for itemised bills. */
+  /** The bill before discount and tax. If empty, an itemised bill adds up its items. */
   subtotal: string;
   /** True while `subtotal` was filled in from the items and not typed. */
   subtotalFromItems: boolean;
@@ -207,11 +207,32 @@ export function setMethod(draft: Draft, method: Method): Draft {
       subtotalFromItems: true,
     };
   }
+  // A figure that came from the items goes back to being calculated from them.
+  if (method === 'itemised' && draft.subtotalFromItems) {
+    return { ...draft, method, subtotal: '', subtotalFromItems: false };
+  }
   return { ...draft, method };
 }
 
 export const blankItem = (): DraftItem => ({ name: '', amount: '', sharedBy: [] });
 const isBlank = (item: DraftItem) => !item.name.trim() && !item.amount.trim() && !item.sharedBy.length;
+
+/** What the typed item amounts add up to, leaving out any that cannot be read. */
+export function itemsTotal(draft: Draft): number {
+  return draft.items.reduce((sum, item) => {
+    const amount = parseAmount(item.amount, draft.currency);
+    return sum + ('value' in amount ? amount.value : 0);
+  }, 0);
+}
+
+/** If the bill's amount is typed and one item has no amount, that item takes the rest. */
+export function restForItem(draft: Draft): { item: number; amount: number } | null {
+  const total = parseAmount(draft.subtotal, draft.currency);
+  const empty = draft.items.flatMap((item, index) => (!isBlank(item) && !item.amount.trim() ? [index] : []));
+  if (!('value' in total) || empty.length !== 1) return null;
+  const amount = total.value - itemsTotal(draft);
+  return amount > 0 ? { item: empty[0]!, amount } : null;
+}
 
 export function setItem(draft: Draft, index: number, change: Partial<DraftItem>): Draft {
   return { ...draft, items: draft.items.map((item, i) => (i === index ? { ...item, ...change } : item)) };
@@ -354,14 +375,18 @@ type Read = (text: string, field: string) => number | undefined | null;
 function readSplit(draft: Draft, read: Read, issues: Issue[]): Split | null {
   if (draft.method === 'itemised') {
     // An untouched row at the end is not a mistake.
+    const total = read(draft.subtotal, 'total');
+    const rest = restForItem(draft);
     const items = draft.items.flatMap((item, index) => {
       if (isBlank(item)) return [];
-      const amount = read(item.amount, `item:${index}`);
+      const amount = rest?.item === index ? rest.amount : read(item.amount, `item:${index}`);
       if (amount === undefined) issues.push({ code: 'item-no-amount', item: index });
       if (!item.sharedBy.some((share) => share.shares > 0)) issues.push({ code: 'item-nobody', item: index });
       return [{ name: item.name.trim(), amount: amount ?? 0, sharedBy: item.sharedBy }];
     });
-    if (!items.length) issues.push({ code: 'no-amount' });
+    if (total === undefined && !items.length) issues.push({ code: 'no-amount' });
+    const left = (total ?? 0) - items.reduce((sum, item) => sum + item.amount, 0);
+    if (total != null && left !== 0) issues.push({ code: 'unassigned', amount: left });
     return issues.length ? null : { method: 'itemised', items };
   }
 

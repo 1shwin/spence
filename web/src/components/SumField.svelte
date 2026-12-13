@@ -6,13 +6,13 @@
   import AmountInput from './AmountInput.svelte';
 
   /** The large amount at the top of an expense or payment, with its currency and rate. */
-  let { info, currency, rate, value, total, converted, amountError, rateError, autofocus, onvalue, oncurrency, onrate }: {
+  let { info, currency, rate, value, placeholder = '0', converted, amountError, rateError, autofocus, onvalue, oncurrency, onrate }: {
     info: PartyInfo;
     currency: Currency;
     rate: string;
     value: string;
-    /** Shown in place of the field when the amount is calculated. */
-    total?: string | undefined;
+    /** The amount that counts while the field is empty. */
+    placeholder?: string;
     /** The amount in the party's currency, once known. */
     converted: number | null;
     amountError: AmountError | null;
@@ -38,11 +38,7 @@
       {#each currencies as option (option.code)}<option value={option.code}>{option.code}, {currencyName(option.code)}</option>{/each}
     </select>
   </label>
-  {#if total !== undefined}
-    <output aria-label="Total">{total}</output>
-  {:else}
-    <AmountInput {currency} {value} symbol={false} placeholder="0" aria-label="Amount" data-focus={autofocus ? '' : undefined} {onvalue} />
-  {/if}
+  <AmountInput {currency} {value} symbol={false} {placeholder} aria-label="Amount" data-focus={autofocus ? '' : undefined} {onvalue} />
 </div>
 {#if amountError}<p class="centre" role="alert">{amountProblem(amountError, currency)}</p>{/if}
 
@@ -62,7 +58,6 @@
   .amount { display: flex; justify-content: center; align-items: center; font-size: clamp(34px, 13vw, 58px); font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .amount :global(.money) { outline: 0; }
   .amount :global(input) { height: 1.3em; caret-color: currentColor; }
-  output { height: 1.3em; line-height: 1.3; color: var(--dim); }
   .symbol { position: relative; flex: none; padding: 0 2px; text-decoration: underline dotted 2px; text-underline-offset: 0.18em; cursor: pointer; white-space: pre; }
   select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
   .symbol:focus-within { outline: 3px solid #4b63ff; border-radius: 8px; }

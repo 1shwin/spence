@@ -3,7 +3,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { amountProblem, amountText, formatMoney, symbolOf } from '../lib/form/amount';
   import {
-    blankItem, editDraft, evaluate, matchTotalToAmounts, removeItem, scaleAmountsToTotal, setAdjustment, setAmount,
+    blankItem, editDraft, evaluate, matchTotalToAmounts, removeItem, restForItem, itemsTotal, scaleAmountsToTotal, setAdjustment, setAmount,
     setCurrency, setItem, setMethod, setPaid, setPayer, setShares, setSubtotal, toggleItemMember, toggleMember,
     togglePayer, type Draft, type Issue, type Method, type SavedExpense,
   } from '../lib/form/draft';
@@ -53,7 +53,7 @@
   let adjusting = $state(Boolean(start.discount || start.tax));
 
   const methods: [Method, string][] = [
-    ['equal', 'Equally'], ['shares', 'Shares'], ['amounts', 'Amounts'], ['itemised', 'Items'],
+    ['equal', 'Equally'], ['itemised', 'Items'], ['shares', 'Shares'], ['amounts', 'Amounts'],
   ];
   const info = $derived(party.info);
   const currency = $derived(draft.currency);
@@ -82,6 +82,7 @@
   /** Everyone typed an amount, so only a person can decide which number is wrong. */
   const allTyped = $derived(draft.members.every((id) => draft.amounts[id]?.trim()));
   const scaled = $derived(scaling && unassigned ? scaleAmountsToTotal(draft) : null);
+  const rest = $derived(draft.method === 'itemised' ? restForItem(draft) : null);
   const sum = $derived(matchTotalToAmounts(draft).subtotal);
 
   const each = $derived.by(() => {
@@ -233,12 +234,12 @@
   {:else}
     <form class="entry" onsubmit={save} novalidate>
       <SumField {info} {currency} rate={draft.rate} value={draft.subtotal} {converted} autofocus={!before}
-        total={draft.method === 'itemised' ? amountText(result.bill?.total ?? 0, currency) : undefined}
+        placeholder={draft.method === 'itemised' ? amountText(itemsTotal(draft), currency) : '0'}
         amountError={errorIn('total')} rateError={errorIn('rate')}
         onvalue={(text) => (draft = setSubtotal(draft, text))}
         oncurrency={(choice, rate) => (draft = setCurrency(draft, choice, rate))}
         onrate={(rate) => (draft = { ...draft, rate })} />
-      {#if result.bill && draft.method !== 'itemised' && (result.bill.tax || result.bill.discount)}
+      {#if result.bill && (result.bill.tax || result.bill.discount)}
         <p class="centre">{money(result.bill.total)} after {joinNames([
           ...(result.bill.discount ? ['discount'] : []), ...(result.bill.tax ? ['tax'] : []),
         ])}</p>
@@ -328,7 +329,8 @@
             <div class="line">
               <input class="name" placeholder="Item" aria-label="Item {i + 1} name" maxlength="60" autocomplete="off" value={item.name}
                 oninput={(event) => (draft = setItem(draft, i, { name: event.currentTarget.value }))} />
-              <AmountInput {currency} value={item.amount} placeholder="0" aria-label="Item {i + 1} amount" onvalue={(amount) => (draft = setItem(draft, i, { amount }))} />
+              <AmountInput {currency} value={item.amount} aria-label="Item {i + 1} amount"
+                placeholder={rest?.item === i ? amountText(rest.amount, currency) : '0'} onvalue={(amount) => (draft = setItem(draft, i, { amount }))} />
               <button type="button" class="remove" aria-label="Remove item {i + 1}" onclick={() => (draft = removeItem(draft, i))}>×</button>
             </div>
             {#if itemProblem(i)}<p class="quiet-text">{itemProblem(i)}</p>{/if}
@@ -339,7 +341,13 @@
               selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => (draft = toggleItemMember(draft, i, id))} />
           </div>
         {/each}
+        {#if unassigned?.code === 'unassigned'}
+          <p class="centre" role="alert">{unassigned.amount > 0 ? `${money(unassigned.amount)} left to itemise` : `Items are ${money(-unassigned.amount)} over the amount`}</p>
+        {/if}
         <button type="button" class="outline" onclick={addItem}>Add item</button>
+        {#if unassigned && itemsTotal(draft)}
+          <button type="button" class="outline" onclick={() => (draft = setSubtotal(draft, ''))}>Make the amount {money(itemsTotal(draft))}</button>
+        {/if}
         {#if result.shares.size}
           <div transition:slide={moving}>
             {#each people.filter((member) => result.shares.has(member.id)) as member (member.id)}

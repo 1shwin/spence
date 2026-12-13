@@ -101,6 +101,34 @@ describe('itemised bills', () => {
     expect(issues(toggleItemMember(shared, 0, 'b'))).toEqual([{ code: 'item-nobody', item: 0 }]);
   });
 
+  it('accepts a typed amount, which the items have to match', () => {
+    const item = (amount: string) => ({ name: 'x', amount, sharedBy: [{ member: 'a', shares: 1 }] });
+    const typed = setSubtotal(bill, '400');
+    expect(issues(typed)).toEqual([{ code: 'unassigned', amount: 400_00 }]);
+    expect(issues({ ...typed, items: [item('300')] })).toEqual([{ code: 'unassigned', amount: 100_00 }]);
+    expect(issues({ ...typed, items: [item('300'), item('150')] })).toEqual([{ code: 'unassigned', amount: -50_00 }]);
+    expect(shares({ ...typed, items: [item('300'), item('100')] })).toEqual({ a: 400_00 });
+  });
+
+  it('gives the rest of a typed amount to one item without an amount', () => {
+    const item = (amount: string) => ({ name: 'x', amount, sharedBy: [{ member: 'a', shares: 1 }] });
+    const typed = setSubtotal(bill, '400');
+    const draft = { ...typed, items: [item('300'), item('')] };
+    expect(evaluate(draft, INR).expense?.split).toMatchObject({ items: [{ amount: 300_00 }, { amount: 100_00 }] });
+    expect(draft.items[1]!.amount).toBe('');
+    expect(issues({ ...typed, items: [item(''), item('')] }).map((issue) => issue.code))
+      .toEqual(['item-no-amount', 'item-no-amount', 'unassigned']);
+    expect(evaluate({ ...typed, items: [item('400'), item('')] }, INR).expense).toBeNull();
+  });
+
+  it('keeps a typed amount when changing to items, but not one that came from them', () => {
+    expect(setMethod(setSubtotal(base, '400'), 'itemised').subtotal).toBe('400');
+    const items = [{ name: 'x', amount: '90', sharedBy: [{ member: 'a', shares: 1 }] }];
+    const equal = setMethod({ ...bill, items }, 'equal');
+    expect(equal.subtotal).toBe('90');
+    expect(setMethod(equal, 'itemised').subtotal).toBe('');
+  });
+
   it('ignores an untouched row', () => {
     const item = { name: '', amount: '90', sharedBy: [{ member: 'a', shares: 1 }] };
     const draft = { ...bill, items: [item, blankItem()] };

@@ -170,7 +170,8 @@ If typed numbers do not add up, the app shows the difference, such as "₹200 le
 | Total, one payer | The payer's amount follows the total | |
 | Total, several payers | Typed payments stay. One empty payment takes the rest | Payments scaled to fit |
 | Remove someone with a typed amount | Their amount becomes unassigned | Their amount quietly given to others who have typed amounts |
-| Add or remove an item | The total is recalculated | A typed total kept alongside items |
+| Add or remove an item | An empty amount is recalculated. A typed one stays, and the difference is shown | The typed amount, or any item's price |
+| Amount typed, one item without a price | That item takes the rest, shown as a placeholder | |
 | Remove the last person sharing an item | The item is marked as shared by nobody and saving is off | The item split between everyone |
 | Split method | The subtotal, discount and tax carry over. New fields start as calculated. Switching back before saving restores what was there | The total after tax used as the new subtotal, which would charge tax twice |
 | Discount or tax | A percentage stays a percentage and a fixed amount stays fixed, with the other shown beside it | One converted into the other |
