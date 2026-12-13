@@ -42,6 +42,8 @@
   let busy = $state(false);
 
   const info = $derived(party.info);
+  /** Includes anyone removed from the party who is in this payment. */
+  const people = $derived(party.people.filter((person) => party.members.includes(person) || initial.includes(`"${person.id}"`)));
   const foreign = $derived(draft.currency.code !== info.currency.code);
   const result = $derived(evaluatePayment(draft, info.currency));
   const changed = $derived(!before || JSON.stringify(draft) !== JSON.stringify(editPayment(before, info.currency)));
@@ -134,9 +136,9 @@
         onrate={(rate) => (draft = { ...draft, rate })} />
 
       <div class="heading"><span>Paid by</span></div>
-      <MemberStrip members={party.members} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
+      <MemberStrip members={people} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
       <div class="heading"><span>Paid to</span></div>
-      <MemberStrip members={party.members} me={party.me} label="Paid to" selected={[draft.to]} ontoggle={(id) => (draft = setPerson(draft, 'to', id))} />
+      <MemberStrip members={people} me={party.me} label="Paid to" selected={[draft.to]} ontoggle={(id) => (draft = setPerson(draft, 'to', id))} />
       {#if likely && foreign}
         <p class="centre">{formatMoney(likely.amount, info.currency)} {likely.why}</p>
       {:else if likely && !draft.amount}

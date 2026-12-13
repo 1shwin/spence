@@ -15,6 +15,7 @@ describe('payloads', () => {
     const info = { name: 'Goa', currency: INR, rates: { USD: '83' }, rounding: 'off' as const };
     expect(decodeParty(encode(info))).toEqual(info);
     expect(decodeMember(encode({ name: 'Priya', colour: 2 }))).toEqual({ name: 'Priya', colour: 2 });
+    expect(decodeMember(encode({ name: 'Sam', colour: 3, removed: true }))).toEqual({ name: 'Sam', colour: 3, removed: true });
     expect(decodeEntry('e', encode({ type: 'expense', expense }), INR)).toEqual({ type: 'expense', expense });
   });
 

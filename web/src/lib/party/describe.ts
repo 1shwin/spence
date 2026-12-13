@@ -33,3 +33,14 @@ export const paidText = ({ payment, foreign }: SavedSettlement, party: Currency)
 /** The fields that are not the same in two versions: label, mine, theirs. */
 export const differencesBetween = (mine: Record<string, string>, theirs: Record<string, string>): string[][] =>
   Object.keys(mine).filter((key) => mine[key] !== theirs[key]).map((key) => [key, mine[key]!, theirs[key]!]);
+
+/** Such as "Today", "13 December" or "13 Dec 2025". */
+export function dayName(date: string, month: 'long' | 'short' = 'long'): string {
+  const now = new Date();
+  const day = new Date(`${date}T00:00`);
+  if (day.toDateString() === now.toDateString()) return 'Today';
+  return day.toLocaleDateString(undefined, {
+    day: 'numeric', month, ...(day.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  });
+}
+export const shortDay = (date: string) => dayName(date, 'short');

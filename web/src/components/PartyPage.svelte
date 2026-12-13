@@ -8,7 +8,7 @@
     breakDownExpense, calculateBill, paymentRoutes, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
   } from '../lib/money';
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
-  import { joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
+  import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
   import { loadUnfinished, type Unfinished } from '../lib/party/device';
   import { share } from '../lib/party/share';
@@ -23,9 +23,8 @@
   import Join from './Join.svelte';
   import Marble from './Marble.svelte';
   import PaymentSheet from './PaymentSheet.svelte';
-  import PeopleSheet from './PeopleSheet.svelte';
+  import ManageSheet from './ManageSheet.svelte';
   import Roll from './Roll.svelte';
-  import SettingsSheet from './SettingsSheet.svelte';
 
   let { id, secret, onhome }: { id: string; secret: string; onhome: () => void } = $props();
 
@@ -50,7 +49,7 @@
   /** New ones set aside by switching between an expense and a payment. */
   let parked = $state.raw<{ expense?: Draft | undefined; payment?: PaymentDraft | undefined }>({});
   let switching = $state(false);
-  let panel = $state<'people' | 'settings' | null>(null);
+  let managing = $state(false);
   let query = $state('');
   let toast = $state.raw<{ text: string; action?: string; run?: () => unknown } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,10 +118,6 @@
       ...settlements.map((settlement) => ({ ...entry(settlement), settlement })),
     ].sort(newestFirst);
   });
-  const dayOf = (date: string) =>
-    date === today() ? 'Today' : new Date(`${date}T00:00`).toLocaleDateString(undefined, {
-      day: 'numeric', month: 'long', ...(date.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }),
-    });
   const people = $derived(ordered
     .filter((member) => !focus || member.id === focus)
     .map((member) => ({
@@ -138,10 +133,10 @@
     };
     return list([...count('expense'), ...count('settlement')]);
   }
-  /** Who a balance is with, continuing "You are owed by" or "You owe". */
+  /** Who a balance is with, continuing "You are owed" or "You owe". */
   function countOthers({ id, net, debts }: { id: string; net: number; debts: Debt[] }): string {
     const count = debts.filter((debt) => net === 0 || (net > 0 ? debt.to : debt.from) === id).length;
-    return `${count} ${count === 1 ? 'other' : 'others'}`;
+    return `${net > 0 ? 'by' : net < 0 ? 'to' : 'with'} ${count} ${count === 1 ? 'other' : 'others'}`;
   }
   const unsettled = $derived(people.filter((person) => person.debts.length));
   const settledPeople = $derived(people.filter((person) => !person.debts.length));
@@ -286,16 +281,9 @@
 
   /** Swaps one panel for the other in place, keeping any expense being written. */
   async function swap(to: Entry['kind'], aside: typeof parked) {
-    await replace(() => {
-      parked = { ...parked, ...aside };
-      add(to);
-    });
-  }
-
-  /** Changes which panel is open without playing the animation again. */
-  async function replace(change: () => void) {
     switching = true;
-    change();
+    parked = { ...parked, ...aside };
+    add(to);
     await tick();
     switching = false;
   }
@@ -479,7 +467,7 @@
   <main>
     <header>
       <button class="party" onclick={onhome} aria-label="All parties, now in {party.info.name}">{party.info.name}</button>
-      <button class="quiet" onclick={() => (panel = 'people')}>{party.members.length > 1 ? 'Manage' : 'Invite people'}</button>
+      <button class="quiet" onclick={() => (managing = true)}>{party.members.length > 1 ? 'Manage' : 'Invite people'}</button>
     </header>
     <div class="balance">
       <span class="dim">
@@ -500,8 +488,8 @@
           <input class="search" type="search" placeholder="Search" aria-label="Search history" autocomplete="off" bind:value={query} />
         {/if}
         {#each items as { id: key, date, expense, settlement }, i (key)}
-          <div transition:slide={moving} animate:flip={moving}>
-            {#if date !== items[i - 1]?.date}<h3>{dayOf(date)}</h3>{/if}
+          <div class="item" class:first={date !== items[i - 1]?.date} transition:slide={moving} animate:flip={moving}>
+            {#if date !== items[i - 1]?.date}<h3>{dayName(date)}</h3>{/if}
             {#if settlement}{@render settlementRow(settlement)}{:else if expense}
               <button class="row" aria-expanded={open === expense.id} onclick={() => toggle(expense.id)}>
                 <Marble {...marble(expense.payers[0]!.member)} />
@@ -517,13 +505,13 @@
                       ? `${name(expense.payers[0]!.member, true)} paid.`
                       : `${list(expense.payers.map((payer, n) => `${name(payer.member, n === 0)} paid ${inCurrency(payer.amount)}`))}.`}
                     {#if expense.split.method === 'equal'}
-                      Split equally between {among.length === party.members.length ? 'everyone' : list(among.map((p) => name(p)))}.
+                      Split equally between {party.isEveryone(among) ? 'everyone' : list(among.map((p) => name(p)))}.
                     {/if}
                     {#if expense.rate}Counted at {expense.rate} {party.info.currency.code} for 1 {expense.currency.code}.{/if}
                   </p>
                   {#if expense.split.method === 'itemised'}
                     {#each expense.split.items as item, n (n)}
-                      <p><span>{item.name || 'Item'}, {item.sharedBy.length === party.members.length ? 'everyone' : list(item.sharedBy.map((s) => name(s.member)))}</span><span>{inCurrency(item.amount)}</span></p>
+                      <p><span>{item.name || 'Item'}, {party.isEveryone(item.sharedBy.map((s) => s.member)) ? 'everyone' : list(item.sharedBy.map((s) => name(s.member)))}</span><span>{inCurrency(item.amount)}</span></p>
                     {/each}
                   {/if}
                   {#if expense.discount}<p><span>Discount</span><span>{percentOrAmount(expense.discount, expense.currency)}</span></p>{/if}
@@ -557,7 +545,7 @@
               <span>
                 {name(person.id, true)}
                 {person.net < 0 ? (person.id === party.me ? 'owe' : 'owes')
-                  : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed by' : 'even with'}`}
+                  : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed' : 'even'}`}
                 <small>{countOthers(person)}</small>
               </span>
               <em>{money(Math.abs(person.net))}</em>
@@ -579,14 +567,14 @@
         {/if}
       {:else}
         {#each plan.mine as payment (arrowKey(payment.from, payment.to))}
-          <div transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
+          <div class="item" transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
         {/each}
         {#if plan.others.length}
           {@const shown = showOthers || !plan.mine.length}
           {#if plan.mine.length}{@render othersToggle(plan.others.length, shown)}{/if}
           {#if shown}
             {#each plan.others as payment (arrowKey(payment.from, payment.to))}
-              <div transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
+              <div class="item" transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
             {/each}
           {/if}
         {/if}
@@ -635,10 +623,8 @@
       onswitch={sheet.opened ? undefined : (draft) => swap('expense', { payment: draft ?? undefined })}
       onclose={() => (sheet = null)} onsaved={savedPayment} />
   {/if}
-  {#if panel === 'people'}
-    <PeopleSheet {party} tint={css(me)} instant={switching} onclose={() => (panel = null)} onsettings={() => replace(() => (panel = 'settings'))} />
-  {:else if panel === 'settings'}
-    <SettingsSheet {party} tint={css(me)} instant={switching} onclose={() => (panel = null)} onleave={onhome} />
+  {#if managing}
+    <ManageSheet {party} tint={css(me)} onclose={() => (managing = false)} onleave={onhome} />
   {/if}
 {/if}
 
@@ -677,8 +663,10 @@
   small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
   .chevron { flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate 0.3s var(--spring), margin 0.2s; }
   [aria-expanded='true'] > .chevron { rotate: 225deg; margin-top: 4px; }
-  .person { overflow: clip; margin: 0 -8px 4px; padding: 0 8px; border-radius: 20px; transition: background-color 0.2s; }
-  .person.shown { background: var(--fill); }
+  /* Lines between people, except beside an opened one, which has a background. */
+  .person:not(.shown) + .person:not(.shown)::before { content: ''; position: absolute; inset: 0 8px auto; border-top: 1px solid var(--line); }
+  .person { position: relative; margin: 0 -8px; padding: 0 8px; border-radius: 20px; transition: background-color 0.2s; }
+  .person.shown { overflow: clip; background: var(--fill); }
   .person .row { padding: 6px 0; }
   /* Keeps whose debts these are in view while scrolling through them. */
   .person.shown > .row { position: sticky; top: 0; z-index: 1; }
@@ -704,8 +692,12 @@
   .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--fill); }
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; color: var(--ink); }
-  .more.past { padding-left: 0; }
+  .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; color: var(--ink); }
+  .actions .quiet { padding: 0 6px; }
+  /* Back out to the edge of the page, past the indent. */
+  .info .actions { margin-left: -38px; }
+  .item + .item:not(.first) { border-top: 1px solid var(--line); }
+  .more.past { padding-left: 0; text-align: center; }
   .more { width: 100%; min-height: 48px; padding-left: 38px; color: var(--dim); text-align: left; font-weight: 500; }
   .empty { padding: 34px 10px; text-align: center; }
   .notice { padding: 10px 0; font-size: 15px; }

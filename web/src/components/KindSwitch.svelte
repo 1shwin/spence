@@ -10,7 +10,7 @@
 </div>
 
 <style>
-  div { display: flex; margin-left: -14px; }
+  div { display: flex; }
   button { min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 18px; font-weight: 700; color: var(--dim); }
   [aria-pressed='true'] { background: var(--fill); color: var(--ink); }
 </style>

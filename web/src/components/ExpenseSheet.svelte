@@ -61,11 +61,20 @@
   const result = $derived(evaluate(draft, info.currency, info.rounding));
   const changed = $derived(JSON.stringify(result.expense) !== JSON.stringify(before ?? null));
   const unsaved = $derived(recovered || JSON.stringify(draft) !== initial);
-  const everyone = $derived(draft.members.length === party.members.length);
   const ids = $derived(party.members.map((member) => member.id));
+  /** Includes anyone removed from the party who is in this expense. */
+  const people = $derived(party.people.filter((person) => ids.includes(person.id) || initial.includes(`"${person.id}"`)));
   const money = (amount: number) => formatMoney(amount, currency);
   const symbol = $derived(symbolOf(currency));
   const nameOf = (id: string) => (id === party.me ? 'You' : party.member(id).name);
+  /** The button that selects everyone, or nobody if everyone is selected. */
+  const all = (selected: string[], choose: (ids: string[]) => void) => {
+    const pressed = ids.every((id) => selected.includes(id));
+    return {
+      name: 'Everyone', label: 'Everyone', symbol: 'All', pressed,
+      ontoggle: () => choose(pressed ? [] : [...new Set([...selected, ...ids])]),
+    };
+  };
   const moving = $derived({ duration: prefersReducedMotion.current ? 0 : 220 });
 
   const unassigned = $derived(result.issues.find((issue) => issue.code === 'unassigned'));
@@ -240,11 +249,12 @@
 
       <div class="heading">
         <span>Paid by</span>
-        {#if party.members.length > 1}
-          <button type="button" class="chip" onclick={() => (several ? onePayer() : (several = true))}>{several ? 'One person' : 'Several people'}</button>
-        {/if}
       </div>
-      <MemberStrip members={party.members} me={party.me} label="Paid by" selected={draft.payers.map((payer) => payer.member)} ontoggle={choosePayer} />
+      <MemberStrip members={people} me={party.me} label="Paid by" selected={draft.payers.map((payer) => payer.member)} ontoggle={choosePayer} multiple={several}
+        lead={people.length > 1 ? {
+          name: 'Several people', label: 'Several', symbol: '2+', pressed: several,
+          ontoggle: () => (several ? onePayer() : (several = true)),
+        } : undefined} />
       {#if draft.payers.length > 1}
         <div transition:slide={moving}>
           {#each draft.payers as payer (payer.member)}
@@ -262,10 +272,7 @@
       {/if}
 
       <div class="heading">
-        <span>Split{draft.method === 'itemised' ? '' : ` between ${everyone ? 'everyone' : draft.members.length || 'nobody'}${each}`}</span>
-        {#if draft.method !== 'itemised'}
-          <button type="button" class="chip" onclick={() => (draft = { ...draft, members: everyone ? [] : ids })}>{everyone ? 'Clear' : 'Everyone'}</button>
-        {/if}
+        <span>Split{draft.method === 'itemised' ? '' : ` between ${party.isEveryone(draft.members) ? 'everyone' : draft.members.length || 'nobody'}${each}`}</span>
       </div>
       <div class="methods" role="group" aria-label="How to split">
         {#each methods as [method, label] (method)}
@@ -274,11 +281,12 @@
       </div>
 
       {#if draft.method !== 'itemised'}
-        <MemberStrip members={party.members} me={party.me} label="Split between" selected={draft.members} ontoggle={(id) => (draft = toggleMember(draft, id))} />
+        <MemberStrip members={people} me={party.me} label="Split between" selected={draft.members} multiple
+          lead={all(draft.members, (members) => (draft = { ...draft, members }))} ontoggle={(id) => (draft = toggleMember(draft, id))} />
       {/if}
       {#if draft.method === 'shares' || draft.method === 'amounts'}
         <div>
-          {#each party.members.filter((member) => draft.members.includes(member.id)) as member (member.id)}
+          {#each people.filter((member) => draft.members.includes(member.id)) as member (member.id)}
             {@const count = draft.shares[member.id] ?? 1}
             {@const share = result.shares.get(member.id)}
             <div class="line" transition:slide={moving}>
@@ -323,20 +331,18 @@
               <AmountInput {currency} value={item.amount} placeholder="0" aria-label="Item {i + 1} amount" onvalue={(amount) => (draft = setItem(draft, i, { amount }))} />
               <button type="button" class="remove" aria-label="Remove item {i + 1}" onclick={() => (draft = removeItem(draft, i))}>×</button>
             </div>
-            <div class="heading small">
-              <span class="quiet-text">{itemProblem(i)}</span>
-              <button type="button" class="chip" onclick={() => (draft = setItem(draft, i, {
-                sharedBy: item.sharedBy.length === ids.length ? [] : ids.map((member) => item.sharedBy.find((s) => s.member === member) ?? { member, shares: 1 }),
-              }))}>{item.sharedBy.length === ids.length ? 'Clear' : 'Everyone'}</button>
-            </div>
-            <MemberStrip members={party.members} me={party.me} size={34} label="Item {i + 1} shared by"
+            {#if itemProblem(i)}<p class="quiet-text">{itemProblem(i)}</p>{/if}
+            <MemberStrip members={people} me={party.me} size={34} label="Item {i + 1} shared by" multiple
+              lead={all(item.sharedBy.map((share) => share.member), (chosen) => (draft = setItem(draft, i, {
+                sharedBy: chosen.map((member) => item.sharedBy.find((share) => share.member === member) ?? { member, shares: 1 }),
+              })))}
               selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => (draft = toggleItemMember(draft, i, id))} />
           </div>
         {/each}
         <button type="button" class="outline" onclick={addItem}>Add item</button>
         {#if result.shares.size}
           <div transition:slide={moving}>
-            {#each party.members.filter((member) => result.shares.has(member.id)) as member (member.id)}
+            {#each people.filter((member) => result.shares.has(member.id)) as member (member.id)}
               <div class="line"><Marble name={member.name} colour={member.colour} /><span class="who">{nameOf(member.id)}</span><b>{money(result.shares.get(member.id)!)}</b></div>
             {/each}
           </div>
@@ -376,7 +382,6 @@
 <style>
   .title { height: 46px; border-bottom: 1.5px solid; font-size: 18px; text-align: center; }
   .quiet-text { color: var(--dim); font-size: 15px; }
-  .small { font-size: 15px; }
   .methods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1.5px solid; border-radius: 22px; overflow: hidden; }
   .methods button { min-height: 42px; font-size: 15px; font-weight: 600; transition: background-color 0.2s, color 0.2s; }
   .methods [aria-pressed='true'] { background: var(--ink); color: var(--bg); }

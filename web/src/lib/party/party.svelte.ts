@@ -11,7 +11,7 @@ import { nextColour } from './colours';
 import { forgetParty, knownParties, rememberParty } from './device';
 import { accessToken, newId, newSecret } from './ids';
 
-export interface Member { id: MemberId; name: string; colour: number; version: number }
+export interface Member { id: MemberId; name: string; colour: number; version: number; removed?: boolean }
 interface StoredEntry { version: number; deleted: boolean; entry: Entry }
 
 export type Status = 'loading' | 'ready' | 'join' | 'denied' | 'offline' | 'unreadable';
@@ -31,7 +31,8 @@ export class Party {
   info = $state.raw<PartyInfo>({ name: '', currency: { code: 'USD', decimals: 2 }, rates: {}, rounding: 'off' });
   retentionDays = $state(90);
   #version = 0;
-  members = $state.raw<Member[]>([]);
+  /** Everyone who was ever in the party, so that past expenses can still name them. */
+  people = $state.raw<Member[]>([]);
   device = $state.raw<Snapshot['device']>(null);
   /** Records this version of the app cannot understand. They are left untouched. */
   unreadable = $state(0);
@@ -57,6 +58,9 @@ export class Party {
   debts = $derived(calculateDebts(this.expenses, this.settlements, this.info.currency, this.info.rounding));
   plan = $derived(suggestPlan(this.debts, this.info.currency, this.info.rounding));
   balances = $derived(balances(this.debts));
+  /** Everyone in the party. Someone removed counts again if an edit leaves them with a debt. */
+  members = $derived(this.people.filter((person) => !person.removed || this.hasDebts(person.id)));
+  removed = $derived(this.people.filter((person) => !this.members.includes(person)));
 
   constructor(readonly id: string, readonly secret: string) {}
 
@@ -72,7 +76,16 @@ export class Party {
   }
 
   member(id: MemberId): Member {
-    return this.members.find((member) => member.id === id) ?? { id, name: 'Someone', colour: 0, version: 0 };
+    return this.people.find((member) => member.id === id) ?? { id, name: 'Someone', colour: 0, version: 0 };
+  }
+
+  hasDebts(id: MemberId): boolean {
+    return this.debts.some((debt) => debt.from === id || debt.to === id);
+  }
+
+  /** Whether these are exactly the people in the party. */
+  isEveryone(ids: MemberId[]): boolean {
+    return ids.length === this.members.length && this.members.every((member) => ids.includes(member.id));
   }
 
   /** Fetches the latest state, unless something is being saved, which it could overwrite. */
@@ -104,15 +117,25 @@ export class Party {
     });
   }
 
-  renameMember({ id, version, colour }: Member, name: string): Promise<void> {
+  /** Renames, removes or brings back someone. */
+  saveMember({ id, version, name, colour, removed }: Member, change: { name?: string; removed?: boolean }): Promise<void> {
     return this.#inOrder(async () => {
+      const payload = encode({ name, colour, ...(removed && { removed }), ...change });
       try {
-        this.#setMember(await api.saveMember(this.id, { id, version, payload: encode({ name, colour }) }));
+        this.#setMember(await api.saveMember(this.id, { id, version, payload }));
       } catch (error) {
         if (isConflict(error)) this.#setMember(error.current as RemoteEntry);
         throw error;
       }
     });
+  }
+
+  /** Removes someone who is settled. Returns false if they turn out to have debts. */
+  async removeMember(id: MemberId): Promise<boolean> {
+    await this.refresh();
+    if (this.hasDebts(id)) return false;
+    await this.saveMember(this.member(id), { removed: true });
+    return true;
   }
 
   /** Changes some settings, leaving the others as they are on the server. */
@@ -251,7 +274,7 @@ export class Party {
 
   #setMember(remote: RemoteEntry): void {
     const member = { id: remote.id, version: remote.version, ...decodeMember(remote.payload) };
-    this.members = [...this.members.filter((other) => other.id !== member.id), member].sort(byColour);
+    this.people = [...this.people.filter((other) => other.id !== member.id), member].sort(byColour);
   }
 
   #setParty(remote: RemoteParty): void {
@@ -270,7 +293,7 @@ export class Party {
   }
 
   #newMember(name: string) {
-    const colour = nextColour(this.members.map((member) => member.colour));
+    const colour = nextColour(this.people.map((member) => member.colour));
     return { id: newId(), payload: encode({ name, colour }) };
   }
 
@@ -297,11 +320,13 @@ export class Party {
     this.info = info;
     this.#version = snapshot.party.version;
     this.retentionDays = snapshot.party.retentionDays;
-    this.members = members;
+    this.people = members;
     this.#entries = entries;
     this.unreadable = unreadable;
     this.device = snapshot.device;
-    this.status = snapshot.device ? 'ready' : 'join';
-    if (snapshot.device) this.#remember();
+    // Someone who was removed has to choose who they are again.
+    const present = this.members.some((member) => member.id === snapshot.device?.memberId);
+    this.status = present ? 'ready' : 'join';
+    if (present) this.#remember();
   }
 }

@@ -21,6 +21,8 @@ export interface MemberInfo {
   name: string;
   /** Position in the colour palette, also used to order people. */
   colour: number;
+  /** No longer in the party, but still named in past expenses. */
+  removed?: boolean;
 }
 
 export interface SavedSettlement extends Settlement {
@@ -47,7 +49,7 @@ export function decodeParty(payload: string): PartyInfo {
 export function decodeMember(payload: string): MemberInfo {
   const value = open(payload);
   check(isText(value.name) && isCount(value.colour));
-  return { name: value.name, colour: value.colour };
+  return { name: value.name, colour: value.colour, ...(value.removed === true && { removed: true }) };
 }
 
 export function decodeEntry(id: string, payload: string, partyCurrency: Currency): Entry {
