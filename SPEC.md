@@ -129,8 +129,9 @@ Arrows move and merge; they never fade in or out:
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
 - The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
 - Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
-- Anything that expands has a chevron and says what is inside, such as "by 3 others" or "From 2 expenses".
-- The tabs sit at the bottom, within reach, beside a taller plus button.
+- Anything that expands has a chevron and says what is inside, such as "3 others" or "from 2 expenses". Opening it scrolls it to the top of the list.
+- The tabs are a flat bar along the bottom edge, beside a taller plus button. The rest of the screen is for content.
+- Panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.
 - You come first. Suggested payments between other people are collapsed into one line.
 - "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
 - The add button is in your own colour.

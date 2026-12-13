@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { fade } from 'svelte/transition';
   import { cubicInOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -28,19 +28,39 @@
 
   const close = () => (unsaved ? (asking = !asking) : onclose());
 
-  $effect(() => {
+  onMount(() => {
     dialog.showModal();
-    // Opening a dialog focuses its first button, so move on to the main field.
-    dialog.querySelector<HTMLElement>('[data-focus]')?.focus();
+    // Without an animation there is no end of one to wait for.
+    if (!duration()) focusField();
   });
 
+  /** Opens the keyboard only once the panel is still, unless another field was already chosen. */
+  function focusField() {
+    if (!dialog.querySelector('input:focus, textarea:focus, select:focus')) {
+      dialog.querySelector<HTMLElement>('[data-focus]')?.focus();
+    }
+  }
+
+  const duration = () => (instant || prefersReducedMotion.current ? 0 : 520);
+  const between = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
+
+  /** A circle of colour grows from the button, then turns into the panel. */
   function reveal(_: Element) {
-    const centre = from === 'bottom' ? 'calc(50% + min(50%, 240px) - 53px) calc(100% - 53px - env(safe-area-inset-bottom))' : 'calc(100% - 42px) 40px';
+    const x = 'calc(50% + min(50%, 240px)';
+    const centre = from === 'bottom' ? `${x} - 53px) calc(100% - 39px - env(safe-area-inset-bottom))` : `${x} - 60px) 40px`;
     return {
-      duration: instant || prefersReducedMotion.current ? 0 : 380,
+      duration: duration(),
       easing: cubicInOut,
       css: (t: number) =>
-        `clip-path: circle(${t * 130}% at ${centre}); background-color: color-mix(in srgb, var(--bg) ${Math.min(100, t * 160)}%, ${start})`,
+        `clip-path: circle(${between(t, 0, 0.75) * 150}% at ${centre}); background-color: color-mix(in srgb, var(--bg) ${between(t, 0.55, 1) * 100}%, ${start})`,
+    };
+  }
+
+  function arrive(_: Element) {
+    return {
+      duration: duration(),
+      easing: cubicInOut,
+      css: (t: number) => `opacity: ${between(t, 0.6, 1)}; transform: translateY(${(1 - between(t, 0.5, 1)) * 24}px)`,
     };
   }
 </script>
@@ -48,10 +68,11 @@
 <dialog
   bind:this={dialog}
   transition:reveal
+  onintroend={(event) => event.target === dialog && focusField()}
   aria-label={title}
   oncancel={(event) => { event.preventDefault(); close(); }}
 >
-  <div class="inner">
+  <div class="inner" transition:arrive>
     <header>{#if heading}{@render heading()}{:else}<h2>{title}</h2>{/if}<button class="chip" onclick={close}>Close</button></header>
     {@render children()}
   </div>

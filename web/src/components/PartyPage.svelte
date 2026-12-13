@@ -138,10 +138,10 @@
     };
     return list([...count('expense'), ...count('settlement')]);
   }
-  /** Who a balance is with, continuing "You are owed" or "You owe". */
+  /** Who a balance is with, continuing "You are owed by" or "You owe". */
   function countOthers({ id, net, debts }: { id: string; net: number; debts: Debt[] }): string {
     const count = debts.filter((debt) => net === 0 || (net > 0 ? debt.to : debt.from) === id).length;
-    return `${net > 0 ? 'by ' : net === 0 ? 'with ' : ''}${count} ${count === 1 ? 'other' : 'others'}`;
+    return `${count} ${count === 1 ? 'other' : 'others'}`;
   }
   const unsettled = $derived(people.filter((person) => person.debts.length));
   const settledPeople = $derived(people.filter((person) => !person.debts.length));
@@ -231,14 +231,36 @@
     else toggle(`person:${member}`);
   }
 
-  /** Scrolls an opened explanation clear of the plus button and any message. */
-  function reveal(info: HTMLElement) {
-    const timer = setTimeout(() => {
+  /** Scrolls an opened row to the top as it expands, below the pinned name if there is one. */
+  function bringToTop(details: HTMLElement) {
+    const row = details.previousElementSibling!;
+    const person = details.closest('.person');
+    const isPerson = person === details.parentElement && details.classList.contains('debts');
+    const target = isPerson ? person! : row;
+    const pinned = isPerson ? undefined : person?.firstElementChild;
+    const end = performance.now() + moving.duration;
+    let frame = 0;
+    let last = performance.now();
+
+    // Other rows may be closing at the same time, so aim again on every frame.
+    function step(now: number) {
       if (!listBox) return;
-      const hidden = info.getBoundingClientRect().bottom - (listBox.getBoundingClientRect().bottom - 145);
-      if (hidden > 0) listBox.scrollBy({ top: hidden, behavior: prefersReducedMotion.current ? 'auto' : 'smooth' });
-    }, moving.duration + 20);
-    return () => clearTimeout(timer);
+      const top = listBox.getBoundingClientRect().top + (pinned?.getBoundingClientRect().height ?? 0);
+      const distance = target.getBoundingClientRect().top - top;
+      const left = end - last;
+      listBox.scrollTop += left > 0 && now < end ? distance * Math.max(0, (now - last) / left) : distance;
+      last = now;
+      if (now < end + 50) frame = requestAnimationFrame(step);
+    }
+    const stop = () => cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(step);
+    listBox?.addEventListener('pointerdown', stop, { once: true });
+    listBox?.addEventListener('wheel', stop, { once: true, passive: true });
+    return () => {
+      stop();
+      listBox?.removeEventListener('pointerdown', stop);
+      listBox?.removeEventListener('wheel', stop);
+    };
   }
   function select(next: Tab) {
     tab = next;
@@ -264,9 +286,16 @@
 
   /** Swaps one panel for the other in place, keeping any expense being written. */
   async function swap(to: Entry['kind'], aside: typeof parked) {
+    await replace(() => {
+      parked = { ...parked, ...aside };
+      add(to);
+    });
+  }
+
+  /** Changes which panel is open without playing the animation again. */
+  async function replace(change: () => void) {
     switching = true;
-    parked = { ...parked, ...aside };
-    add(to);
+    change();
     await tick();
     switching = false;
   }
@@ -344,13 +373,13 @@
     <Marble {...marble(debt.from === person ? debt.to : debt.from)} />
     <span>
       {name(debt.from, true)} {debt.from === party.me ? 'owe' : 'owes'} {name(debt.to)}
-      <small>From {countSources(debt.sources)}</small>
+      <small>from {countSources(debt.sources)}</small>
     </span>
     <em>{money(debt.amount)}</em>
     <i class="chevron"></i>
   </button>
   {#if shown}
-    <div class="sources" transition:slide={moving}>
+    <div class="sources" transition:slide={moving} {@attach bringToTop}>
       {#each debt.sources as source (source.recordId)}
         <p>
           <span>
@@ -373,7 +402,7 @@
     {#if payment}<em>{paidText(settlement, party.info.currency)}</em>{/if}
   </button>
   {#if open === settlement.id}
-    <div class="info" transition:slide={moving} {@attach reveal}>
+    <div class="info" transition:slide={moving} {@attach bringToTop}>
       {#if !payment}
         <p>{list(settlement.clears.map((debt, i) => name(debt.from, i === 0)))} owed each other {money(settlement.clears[0]!.amount)} in a circle.</p>
       {:else if routes.some((route) => route.people.length > 2)}
@@ -406,7 +435,7 @@
       aria-label="Mark as paid: {name(payment.from, true)} to {name(payment.to)}">Mark paid</button>
   </div>
   {#if open === key}
-    <div class="info" transition:slide={moving} {@attach reveal}>
+    <div class="info" transition:slide={moving} {@attach bringToTop}>
       {#each paymentRoutes(payment) as route (route.people.join())}
         <p>
           <span>
@@ -462,7 +491,7 @@
     </div>
     <Graph bind:this={graph} people={ordered} {scene} {focus} onfocus={look} />
 
-    <div class="list" class:pinned={tab === 'balances'} bind:this={listBox}>
+    <div class="list" bind:this={listBox}>
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
@@ -482,7 +511,7 @@
               {#if open === expense.id}
                 {@const among = peopleIn(expense)}
                 {@const inCurrency = (amount: number) => formatMoney(amount, expense.currency)}
-                <div class="info" transition:slide={moving} {@attach reveal}>
+                <div class="info" transition:slide={moving} {@attach bringToTop}>
                   <p>
                     {expense.payers.length === 1
                       ? `${name(expense.payers[0]!.member, true)} paid.`
@@ -528,14 +557,14 @@
               <span>
                 {name(person.id, true)}
                 {person.net < 0 ? (person.id === party.me ? 'owe' : 'owes')
-                  : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed' : 'even'}`}
+                  : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed by' : 'even with'}`}
                 <small>{countOthers(person)}</small>
               </span>
               <em>{money(Math.abs(person.net))}</em>
               <i class="chevron"></i>
             </button>
             {#if shown}
-              <div class="debts" transition:slide={moving}>
+              <div class="debts" transition:slide={moving} {@attach bringToTop}>
                 {#each person.debts as debt (arrowKey(debt.from, debt.to))}{@render debtRow(debt, person.id)}{/each}
               </div>
             {/if}
@@ -581,21 +610,19 @@
       {/if}
     </div>
 
-    <div class="bottom">
-      {#if toast}
-        <div class="toast" role="status" transition:slide={moving}>
-          <span>{toast.text}</span>{#if toast.action}<button onclick={act}>{toast.action}</button>{/if}
-        </div>
-      {/if}
-      <div class="bar">
-        <div class="tabs" role="group" aria-label="View">
-          <span class="pill" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
-          {#each tabs as [key, label] (key)}
-            <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
-          {/each}
-        </div>
-        <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
+    {#if toast}
+      <div class="toast" role="status" transition:slide={moving}>
+        <span>{toast.text}</span>{#if toast.action}<button onclick={act}>{toast.action}</button>{/if}
       </div>
+    {/if}
+    <div class="bar">
+      <div class="tabs" role="group" aria-label="View">
+        <span class="marker" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
+        {#each tabs as [key, label] (key)}
+          <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
+        {/each}
+      </div>
+      <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
     </div>
   </main>
 
@@ -609,9 +636,9 @@
       onclose={() => (sheet = null)} onsaved={savedPayment} />
   {/if}
   {#if panel === 'people'}
-    <PeopleSheet {party} onclose={() => (panel = null)} onsettings={() => (panel = 'settings')} />
+    <PeopleSheet {party} tint={css(me)} instant={switching} onclose={() => (panel = null)} onsettings={() => replace(() => (panel = 'settings'))} />
   {:else if panel === 'settings'}
-    <SettingsSheet {party} onclose={() => (panel = null)} onleave={onhome} />
+    <SettingsSheet {party} tint={css(me)} instant={switching} onclose={() => (panel = null)} onleave={onhome} />
   {/if}
 {/if}
 
@@ -625,18 +652,20 @@
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
   header .quiet { flex: none; }
   .big { font-size: clamp(34px, 12vw, 46px); font-weight: 700; letter-spacing: -0.03em; }
-  .bar { width: 100%; display: flex; align-items: flex-end; gap: 12px; }
-  .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 25px; background: var(--fill); }
-  .tabs button { position: relative; height: 50px; font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color 0.2s; }
-  .tabs [aria-pressed='true'] { color: var(--bg); }
-  .pill { position: absolute; inset: 0 auto 0 0; width: 33.333%; border-radius: 25px; background: var(--ink); transition: transform 0.45s var(--spring); }
-  .list {
-    flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 10px 8px 160px;
-    --top: 10px;
-    mask-image: linear-gradient(transparent, #000 var(--top) calc(100% - 125px), transparent calc(100% - 80px));
+  /* As wide as the screen, with its contents in line with the page. */
+  .bar {
+    flex: none; display: flex; gap: 12px; margin: 0 calc(50% - 50vw); padding: 0 calc(50vw - 50%) env(safe-area-inset-bottom);
+    background: var(--fill);
   }
-  /* An opened name stays at the top, where a fade would cut into it. */
-  .list.pinned { --top: 0px; padding-top: 0; }
+  .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-left: -12px; }
+  .tabs button { height: 54px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color 0.2s; }
+  .tabs [aria-pressed='true'] { color: var(--ink); }
+  .marker { position: absolute; inset: 0 auto auto 0; width: 33.333%; height: 3px; transition: transform 0.45s var(--spring); }
+  .marker::before { content: ''; position: absolute; inset: 0 14px; border-radius: 0 0 3px 3px; background: var(--ink); }
+  .list {
+    flex: 1; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: none;
+    margin: 0 -8px; padding: 0 8px 84px;
+  }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
   em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -680,17 +709,13 @@
   .more { width: 100%; min-height: 48px; padding-left: 38px; color: var(--dim); text-align: left; font-weight: 500; }
   .empty { padding: 34px 10px; text-align: center; }
   .notice { padding: 10px 0; font-size: 15px; }
-  .bottom {
-    position: absolute; inset: auto 20px 0; padding-bottom: calc(20px + env(safe-area-inset-bottom));
-    display: grid; justify-items: center; gap: 12px; pointer-events: none;
-  }
-  .bottom > * { pointer-events: auto; }
   .toast {
-    display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 48px; padding: 0 20px;
+    position: absolute; left: 50%; translate: -50%; bottom: calc(82px + env(safe-area-inset-bottom)); width: max-content;
+    display: flex; align-items: center; gap: 8px; max-width: calc(100% - 40px); min-height: 48px; padding: 0 20px;
     border-radius: 24px; background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 500;
   }
   .toast button { min-height: 48px; padding: 0 4px 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-  .add { position: relative; flex: none; width: 66px; height: 66px; border-radius: 50%; transition: scale 0.4s var(--spring); }
+  .add { position: relative; flex: none; width: 66px; height: 66px; margin: -18px 0 6px; border-radius: 50%; transition: scale 0.4s var(--spring); }
   .add:active { scale: 0.9; }
   .add::before, .add::after { content: ''; position: absolute; left: 21px; right: 21px; top: 31.5px; height: 3px; border-radius: 2px; background: currentColor; }
   .add::after { rotate: 90deg; }

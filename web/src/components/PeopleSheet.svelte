@@ -7,7 +7,7 @@
   import Marble from './Marble.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { party, onclose, onsettings }: { party: Party; onclose: () => void; onsettings: () => void } = $props();
+  let { party, tint, instant, onclose, onsettings }: { party: Party; tint: string; instant: boolean; onclose: () => void; onsettings: () => void } = $props();
 
   const link = $derived(location.origin + partyPath(party));
   const qr = $derived(encode(link, { border: 2 }));
@@ -62,7 +62,7 @@
   }
 </script>
 
-<Sheet title="Manage party" from="top" tint="var(--fill)" {unsaved} {onclose}>
+<Sheet title="Manage party" from="top" {tint} {instant} {unsaved} {onclose}>
   <h2>People</h2>
   <ul>
     {#each party.members as member (member.id)}

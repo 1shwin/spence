@@ -8,7 +8,7 @@
   import type { Party } from '../lib/party/party.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { party, onclose, onleave }: { party: Party; onclose: () => void; onleave: () => void } = $props();
+  let { party, tint, instant, onclose, onleave }: { party: Party; tint: string; instant: boolean; onclose: () => void; onleave: () => void } = $props();
 
   const roundings: [RoundingMode, string, string][] = [
     ['off', 'Exact', 'Everything is settled to the last decimal.'],
@@ -64,7 +64,7 @@
   }
 </script>
 
-<Sheet title="Party settings" from="top" tint="var(--fill)" {unsaved} {onclose}>
+<Sheet title="Party settings" from="top" {tint} {instant} {unsaved} {onclose}>
   <p class="message" role="status">{message}</p>
 
   <form onsubmit={(event) => { event.preventDefault(); name = name.trim(); attempt(() => party.saveSettings({ name })); }}>
