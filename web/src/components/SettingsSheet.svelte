@@ -158,17 +158,16 @@
 <style>
   section { display: grid; gap: 8px; }
   h3 { margin: 12px 0 0; font-size: 18px; }
-  .message { position: sticky; top: 0; z-index: 1; min-height: 24px; background: var(--ink); }
+  .message { position: sticky; top: 0; z-index: 1; min-height: 24px; background: var(--bg); }
   .line { display: flex; align-items: center; gap: 12px; min-height: 50px; }
   .line > span, .line > label { flex: 1; overflow-wrap: anywhere; }
   input:not([type='radio']), select { min-height: 44px; border: 0; border-bottom: 1.5px solid; border-radius: 0; background: none; }
   input:not([type='radio']):not(.rate) { flex: 1; }
   .rate { width: 110px; text-align: right; }
-  option { background: var(--ink); color: var(--bg); }
   select { max-width: 100%; }
   .add { width: 100%; font-weight: 600; }
   .choice { display: flex; gap: 14px; padding: 8px 0; cursor: pointer; }
-  .choice input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--bg); }
-  .soft { opacity: 0.75; font-size: 15px; }
+  .choice input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--ink); }
+  .soft { color: var(--dim); font-size: 15px; }
   section > .chip { justify-self: start; }
 </style>

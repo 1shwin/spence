@@ -107,7 +107,6 @@
   li { min-height: 48px; display: flex; align-items: center; gap: 12px; font-weight: 500; overflow-wrap: anywhere; }
   form { display: flex; gap: 12px; border-bottom: 1.5px solid; }
   input { flex: 1; min-height: 48px; border: 0; background: none; }
-  input::placeholder { color: inherit; opacity: 0.7; }
   form button { padding: 0 8px; font-weight: 700; }
   section { display: grid; gap: 14px; margin-top: 12px; }
   svg { width: min(220px, 70%); margin: auto; border-radius: 16px; background: #fff; }

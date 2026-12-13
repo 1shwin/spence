@@ -26,6 +26,5 @@
 
 <style>
   .extra { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  input { color-scheme: light-dark(dark, light); }
   textarea { width: 100%; padding: 8px 0; border-bottom: 1.5px solid; resize: none; flex: none; }
 </style>

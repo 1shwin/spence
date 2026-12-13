@@ -375,18 +375,17 @@
 
 <style>
   .title { height: 46px; border-bottom: 1.5px solid; font-size: 18px; text-align: center; }
-  .quiet-text { opacity: 0.75; font-size: 15px; }
+  .quiet-text { color: var(--dim); font-size: 15px; }
   .small { font-size: 15px; }
   .methods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1.5px solid; border-radius: 22px; overflow: hidden; }
   .methods button { min-height: 42px; font-size: 15px; font-weight: 600; transition: background-color 0.2s, color 0.2s; }
-  .methods [aria-pressed='true'] { background: var(--bg); color: var(--ink); }
+  .methods [aria-pressed='true'] { background: var(--ink); color: var(--bg); }
   .line { display: flex; align-items: center; gap: 12px; min-height: 52px; }
   .who { flex: 1; overflow-wrap: anywhere; }
   .line :global(.money) { width: 112px; flex: none; border-bottom: 1.5px solid; font-variant-numeric: tabular-nums; }
   .line :global(.money input) { min-height: 44px; padding: 0; text-align: right; }
   .line .name { flex: 1; min-height: 44px; border-bottom: 1.5px solid; }
   .line select { min-height: 44px; font-weight: 600; }
-  option { background: var(--ink); color: var(--bg); }
   .line b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .stepper { display: flex; align-items: center; }
   .stepper button, .remove { width: 44px; height: 44px; flex: none; font-size: 22px; font-weight: 600; }
@@ -396,5 +395,5 @@
   .mismatch { display: grid; gap: 8px; }
   .outline { min-height: 46px; padding: 0 16px; border: 1.5px solid; border-radius: 23px; font-weight: 600; }
   details { text-align: center; }
-  summary { min-height: 32px; cursor: pointer; opacity: 0.75; }
+  summary { min-height: 32px; cursor: pointer; color: var(--dim); }
 </style>

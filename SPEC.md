@@ -124,12 +124,12 @@ Arrows move and merge; they never fade in or out:
 - Black and white, except for people. Each person has one colour everywhere in the app.
 - Colour is never the only signal: lists always use names.
 - One font, Figtree, served by Spence itself.
-- Light and dark themes follow the device.
+- Light and dark themes follow the device, on every screen. Panels use the same background as the page, never the opposite theme.
 - **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
 - The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
 - Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
-- Anything that expands has a chevron and says what is inside, such as "3 debts" or "From 2 expenses".
+- Anything that expands has a chevron and says what is inside, such as "by 3 others" or "From 2 expenses".
 - The tabs sit at the bottom, within reach, beside a taller plus button.
 - You come first. Suggested payments between other people are collapsed into one line.
 - "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and the payment can be edited or deleted in History at any time.

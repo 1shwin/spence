@@ -62,10 +62,9 @@
   .amount { display: flex; justify-content: center; align-items: center; font-size: clamp(34px, 13vw, 58px); font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .amount :global(.money) { outline: 0; }
   .amount :global(input) { height: 1.3em; caret-color: currentColor; }
-  output { height: 1.3em; line-height: 1.3; opacity: 0.75; }
+  output { height: 1.3em; line-height: 1.3; color: var(--dim); }
   .symbol { position: relative; flex: none; padding: 0 2px; text-decoration: underline dotted 2px; text-underline-offset: 0.18em; cursor: pointer; white-space: pre; }
   select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
-  option { background: var(--ink); color: var(--bg); }
   .symbol:focus-within { outline: 3px solid #4b63ff; border-radius: 8px; }
   .rate { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; }
   .rate input { width: 112px; min-height: 44px; border-bottom: 1.5px solid; text-align: right; font-variant-numeric: tabular-nums; }

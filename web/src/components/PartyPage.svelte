@@ -138,6 +138,11 @@
     };
     return list([...count('expense'), ...count('settlement')]);
   }
+  /** Who a balance is with, continuing "You are owed" or "You owe". */
+  function countOthers({ id, net, debts }: { id: string; net: number; debts: Debt[] }): string {
+    const count = debts.filter((debt) => net === 0 || (net > 0 ? debt.to : debt.from) === id).length;
+    return `${net > 0 ? 'by ' : net === 0 ? 'with ' : ''}${count} ${count === 1 ? 'other' : 'others'}`;
+  }
   const unsettled = $derived(people.filter((person) => person.debts.length));
   const settledPeople = $derived(people.filter((person) => !person.debts.length));
   const plan = $derived({
@@ -345,7 +350,7 @@
     <i class="chevron"></i>
   </button>
   {#if shown}
-    <div class="sources" transition:slide={moving} {@attach reveal}>
+    <div class="sources" transition:slide={moving}>
       {#each debt.sources as source (source.recordId)}
         <p>
           <span>
@@ -457,7 +462,7 @@
     </div>
     <Graph bind:this={graph} people={ordered} {scene} {focus} onfocus={look} />
 
-    <div class="list" bind:this={listBox}>
+    <div class="list" class:pinned={tab === 'balances'} bind:this={listBox}>
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
@@ -524,13 +529,13 @@
                 {name(person.id, true)}
                 {person.net < 0 ? (person.id === party.me ? 'owe' : 'owes')
                   : `${person.id === party.me ? 'are' : 'is'} ${person.net > 0 ? 'owed' : 'even'}`}
-                <small>{person.debts.length} {person.debts.length > 1 ? 'debts' : 'debt'}</small>
+                <small>{countOthers(person)}</small>
               </span>
               <em>{money(Math.abs(person.net))}</em>
               <i class="chevron"></i>
             </button>
             {#if shown}
-              <div class="debts" transition:slide={moving} {@attach reveal}>
+              <div class="debts" transition:slide={moving}>
                 {#each person.debts as debt (arrowKey(debt.from, debt.to))}{@render debtRow(debt, person.id)}{/each}
               </div>
             {/if}
@@ -620,15 +625,18 @@
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
   header .quiet { flex: none; }
   .big { font-size: clamp(34px, 12vw, 46px); font-weight: 700; letter-spacing: -0.03em; }
-  .bar { width: 100%; display: flex; align-items: center; gap: 12px; }
+  .bar { width: 100%; display: flex; align-items: flex-end; gap: 12px; }
   .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 25px; background: var(--fill); }
   .tabs button { position: relative; height: 50px; font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color 0.2s; }
   .tabs [aria-pressed='true'] { color: var(--bg); }
   .pill { position: absolute; inset: 0 auto 0 0; width: 33.333%; border-radius: 25px; background: var(--ink); transition: transform 0.45s var(--spring); }
   .list {
     flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: 0 -8px; padding: 10px 8px 160px;
-    mask-image: linear-gradient(transparent, #000 10px calc(100% - 125px), transparent calc(100% - 80px));
+    --top: 10px;
+    mask-image: linear-gradient(transparent, #000 var(--top) calc(100% - 125px), transparent calc(100% - 80px));
   }
+  /* An opened name stays at the top, where a fade would cut into it. */
+  .list.pinned { --top: 0px; padding-top: 0; }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
   em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -640,14 +648,22 @@
   small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
   .chevron { flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate 0.3s var(--spring), margin 0.2s; }
   [aria-expanded='true'] > .chevron { rotate: 225deg; margin-top: 4px; }
-  .person { margin: 0 -8px 4px; padding: 0 8px; border-radius: 20px; transition: background-color 0.2s; }
+  .person { overflow: clip; margin: 0 -8px 4px; padding: 0 8px; border-radius: 20px; transition: background-color 0.2s; }
   .person.shown { background: var(--fill); }
   .person .row { padding: 6px 0; }
   /* Keeps whose debts these are in view while scrolling through them. */
-  .person.shown > .row { position: sticky; top: 0; z-index: 1; border-radius: 20px; background: var(--fill); }
+  .person.shown > .row { position: sticky; top: 0; z-index: 1; }
+  /* Covers what scrolls behind the name, right into the rounded corners. */
+  .person.shown > .row::before {
+    content: ''; position: absolute; z-index: -1; inset: 0 -8px;
+    background: radial-gradient(circle at 20px 20px, var(--fill) 19.5px, var(--bg) 20px) 0 0 / 20px 20px no-repeat,
+      radial-gradient(circle at 0 20px, var(--fill) 19.5px, var(--bg) 20px) 100% 0 / 20px 20px no-repeat,
+      linear-gradient(var(--fill), var(--fill)) 0 20px no-repeat,
+      linear-gradient(var(--fill), var(--fill)) 50% 0 / calc(100% - 40px) 20px no-repeat;
+  }
   .debts { padding: 0 0 8px 14px; }
   .debt { border-top: 1px solid var(--line); font-size: 15px; }
-  .sources { padding: 10px 12px; margin: 0 0 10px 38px; border-radius: 14px; background: var(--bg); color: var(--dim); font-size: 15px; line-height: 1.4; }
+  .sources { padding: 0 24px 10px 38px; color: var(--dim); font-size: 15px; line-height: 1.4; }
   .sources p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
   .sources p span:last-child { flex: none; }
   .loop { padding: 8px 0 8px 38px; line-height: 1.4; font-size: 15px; }

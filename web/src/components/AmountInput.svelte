@@ -38,5 +38,5 @@
   input { padding: 0; outline: 0; }
   label:focus-within { outline: 3px solid #4b63ff; outline-offset: 2px; border-radius: 4px; }
   span { flex: none; white-space: pre; }
-  .soft { opacity: 0.6; }
+  .soft { color: var(--dim); }
 </style>

@@ -4,6 +4,8 @@
   --ink: light-dark(#17151a, #f5f3f7);
   --dim: light-dark(#6b6570, #aaa4b0);
   --fill: light-dark(#f3f1f4, #2a272d);
+  /* Panels on top of everything else. */
+  --raised: light-dark(#fff, #2a272d);
   --line: light-dark(#dedbe1, #39353d);
   --bad: light-dark(#b3261e, #ff9d94);
   --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
@@ -34,11 +36,11 @@ button:disabled { cursor: default; opacity: 0.4; }
   max-width: 480px; min-height: 100%; margin: auto; display: flex; flex-direction: column; gap: 20px;
   padding: calc(28px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));
 }
-.primary {
+.primary, .save {
   min-height: 54px; border-radius: 27px; padding: 0 24px; background: var(--ink); color: var(--bg);
   font-weight: 700; transition: scale 0.3s var(--spring);
 }
-.primary:active:not(:disabled) { scale: 0.96; }
+.primary:active:not(:disabled), .save:active:not(:disabled) { scale: 0.96; }
 .quiet { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fill); font-weight: 600; }
 .link { min-height: 44px; font-weight: 600; }
 .field { display: grid; gap: 6px; font-weight: 600; }
@@ -53,21 +55,16 @@ button:disabled { cursor: default; opacity: 0.4; }
 /* A small button that stands out on any background. */
 .chip {
   min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-size: 15px; font-weight: 600;
-  background: color-mix(in srgb, currentColor 16%, transparent); transition: scale 0.3s var(--spring);
+  background: var(--fill); transition: scale 0.3s var(--spring);
 }
 button.chip:active:not(:disabled) { scale: 0.95; }
-/* Inside a panel, where the colours are swapped. */
-.save {
-  min-height: 54px; border-radius: 27px; background: var(--bg); color: var(--ink); font-weight: 700;
-  transition: scale 0.3s var(--spring);
-}
-.save:active:not(:disabled) { scale: 0.96; }
 .centre { text-align: center; }
 
 /* The expense and payment forms, which should look the same. */
 .entry { flex: 1; display: flex; flex-direction: column; gap: 12px; }
 .entry :where(input:not(.chip), textarea, select) { border: 0; border-radius: 0; background: none; }
-.entry ::placeholder { color: inherit; opacity: 0.6; }
+::placeholder { color: var(--dim); opacity: 1; }
+option { background: var(--bg); color: var(--ink); }
 .entry .heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; margin-bottom: -4px; font-weight: 600; }
 .entry .heading .chip { flex: none; }
 .entry .end { margin-top: auto; padding-top: 8px; display: grid; gap: 8px; }

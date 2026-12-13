@@ -11,6 +11,6 @@
 
 <style>
   div { display: flex; margin-left: -14px; }
-  button { min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 18px; font-weight: 700; opacity: 0.55; }
-  [aria-pressed='true'] { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
+  button { min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 18px; font-weight: 700; color: var(--dim); }
+  [aria-pressed='true'] { background: var(--fill); color: var(--ink); }
 </style>
