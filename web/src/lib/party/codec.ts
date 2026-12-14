@@ -120,7 +120,7 @@ function readEntry(id: string, value: Record<string, unknown>, partyCurrency: Cu
   const { payment, notes, foreign } = settlement;
   check(notes === undefined || isText(notes));
   check(payment === null || (isObject(payment) && isText(payment.from) && isText(payment.to)));
-  check(isList(settlement.clears, (d) => isObject(d) && isText(d.from) && isText(d.to) && isCount(d.amount)));
+  check(isList(settlement.clears, (d) => isObject(d) && isText(d.from) && isText(d.to) && isCount(d.amount) && (d.moved === undefined || d.moved === true)));
   if (foreign !== undefined) {
     check(payment !== null && isObject(foreign) && isCount(foreign.amount) && isCurrency(foreign.currency) && isText(foreign.rate));
     // The amount shown must be the amount counted.

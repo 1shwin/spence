@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  assertSettlement, balances, breakDownExpense, calculateDebts, clearsForPayment, expenseDebts, paymentRoutes, suggestPlan,
+  assertSettlement, balances, breakDownExpense, calculateDebts, clearsForPayment, expenseDebts, suggestPlan,
   type Debt, type Expense, type RoundingMode, type Settlement,
 } from '.';
 
@@ -51,8 +51,30 @@ describe('plan', () => {
       payments: [{
         from: 'a', to: 'c', amountPaid: 10, amountCleared: 10,
         clears: [debt('a', 'b', 10), debt('b', 'c', 10)],
+        routes: [{ people: ['a', 'b', 'c'], amount: 10 }],
       }],
     });
+  });
+
+  it('swaps who pays whom when that takes fewer payments', () => {
+    // a owes 30 and b owes 10, while c is owed 10 and d is owed 30.
+    const debts = [debt('a', 'c', 10), debt('a', 'd', 20), debt('b', 'd', 10)];
+    const { payments } = suggestPlan(debts, INR, 'off');
+    expect(payments).toMatchObject([
+      { from: 'a', to: 'd', amountCleared: 30, routes: [{ people: ['a', 'd'], amount: 20 }, { people: ['a', 'c'], amount: 10 }] },
+      { from: 'b', to: 'c', amountCleared: 10, routes: [{ people: ['b', 'd'], amount: 10 }] },
+    ]);
+    // Once a has paid, b owes c instead of d.
+    expect(payments[0]!.clears).toEqual([
+      debt('a', 'c', 10), debt('a', 'd', 20), debt('b', 'd', 10), { ...debt('c', 'b', 10), moved: true },
+    ]);
+  });
+
+  it('settles a large group quickly, with fewer payments than people', () => {
+    const debts = Array.from({ length: 40 }, (_, i) => debt(`p${i}`, `p${(i * 7 + 3) % 40}`, 100 + i * 13)).filter((d) => d.from !== d.to);
+    const started = performance.now();
+    expect(suggestPlan(debts, INR, 'off').payments.length).toBeLessThan(40);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('cancels loops without a payment', () => {
@@ -110,20 +132,49 @@ describe('for any set of expenses', () => {
     }));
   });
 
-  it('following the plan settles everything, without extra payments', () => {
-    fc.assert(fc.property(expenses, rounding, (expenses, rounding) => {
-      const debts = calculateDebts(expenses, [], INR, rounding);
+  it('the plan has the fewest payments possible', () => {
+    fc.assert(fc.property(expenses, (expenses) => {
+      const debts = calculateDebts(expenses, [], INR, 'off');
+      expect(suggestPlan(debts, INR, 'off').payments.length).toBe(fewest([...balances(debts).values()]));
+    }));
+  });
+
+  it('paying in any order settles everything, without changing the other payments', () => {
+    fc.assert(fc.property(expenses, rounding, fc.infiniteStream(fc.nat()), (expenses, rounding, order) => {
+      const settlements: Settlement[] = [];
+      const unpaid = calculateDebts(expenses, [], INR, rounding);
+      const planNow = () => {
+        const debts = calculateDebts(expenses, settlements, INR, rounding);
+        return { debts, plan: suggestPlan(debts, INR, rounding, unpaid) };
+      };
+      let { debts, plan } = planNow();
       for (const d of debts) expect(total(d.sources.map((s) => s.amount))).toBe(d.amount);
-      const plan = suggestPlan(debts, INR, rounding);
-      expect(plan.payments.length).toBeLessThanOrEqual(debts.length);
-      for (const payment of plan.payments) {
-        expect(total(paymentRoutes(payment).map((route) => route.amount))).toBe(payment.amountCleared);
+      settlements.push(...plan.loops.map((clears, i) => ({ id: `loop${i}`, payment: null, clears })));
+
+      while (plan.payments.length) {
+        // Together, the routes stand for every debt exactly once.
+        const covered = new Map<string, number>();
+        for (const payment of plan.payments) {
+          expect(total(payment.routes.map((route) => route.amount))).toBe(payment.amountCleared);
+          for (const { people, amount } of payment.routes) {
+            expect(people[0]).toBe(payment.from);
+            people.slice(1).forEach((to, i) => covered.set(`${people[i]}>${to}`, (covered.get(`${people[i]}>${to}`) ?? 0) + amount));
+          }
+        }
+        const real = calculateDebts(expenses, settlements, INR, rounding);
+        expect(covered).toEqual(new Map([...covered.keys()].map((key) => [key, real.find((d) => `${d.from}>${d.to}` === key)?.amount])));
+        expect(covered.size).toBe(real.length);
+
+        const chosen = order.next().value! % plan.payments.length;
+        const { clears, routes: _, ...payment } = plan.payments[chosen]!;
+        settlements.push({ id: `pay${settlements.length}`, payment, clears });
+        const brief = (payments: typeof plan.payments) => payments.map(({ from, to, amountCleared }) => ({ from, to, amountCleared }));
+        const others = brief(plan.payments.filter((_, i) => i !== chosen));
+        ({ debts, plan } = planNow());
+        expect(brief(plan.payments)).toEqual(others);
+        expect(plan.loops).toEqual([]);
       }
-      const settlements: Settlement[] = [
-        ...plan.loops.map((clears, i) => ({ id: `loop${i}`, payment: null, clears })),
-        ...plan.payments.map(({ clears, ...payment }, i) => ({ id: `pay${i}`, payment, clears })),
-      ];
-      expect(calculateDebts(expenses, settlements, INR, rounding)).toEqual([]);
+      expect(debts).toEqual([]);
     }));
   });
 
@@ -146,6 +197,17 @@ describe('for any set of expenses', () => {
     }));
   });
 });
+
+/** The fewest payments that settle these balances, by trying every way to pair people up. */
+function fewest(net: number[]): number {
+  const i = net.findIndex((amount) => amount !== 0);
+  if (i === -1) return 0;
+  // Someone pays or is paid in full by one other person, or takes on their whole balance.
+  return Math.min(...net.flatMap((other, j) => {
+    if (j <= i || other * net[i]! >= 0) return [];
+    return [1 + fewest(net.map((amount, k) => (k === i ? 0 : k === j ? amount + net[i]! : amount)))];
+  }));
+}
 
 function total(values: Iterable<number>): number {
   return [...values].reduce((sum, value) => sum + value, 0);

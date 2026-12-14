@@ -5,7 +5,7 @@
   import { speed } from '../lib/motion';
   import { formatMoney } from '../lib/form/amount';
   import {
-    breakDownExpense, calculateBill, paymentRoutes, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
+    breakDownExpense, calculateBill, paymentRoutes, type ClearedDebt, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
   } from '../lib/money';
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
@@ -107,9 +107,13 @@
 
   const involves = (debt: { from: string; to: string }) => debt.from === who || debt.to === who;
   const total = (expense: SavedExpense) => formatMoney(calculateBill(expense).total, expense.currency);
-  function sourceName({ recordId, type }: DebtSource): string {
+  function sourceName({ recordId, type, amount }: DebtSource, debt: Debt): string {
     if (type === 'expense') return party.expenses.find((expense) => expense.id === recordId)?.title || 'Expense';
     const settlement = party.settlements.find((other) => other.id === recordId);
+    // A swap made this debt, which would otherwise seem to come from nowhere.
+    if (amount > 0 && settlement?.payment && settlement.clears.some(({ from, to, moved }) => moved && from === debt.to && to === debt.from)) {
+      return `Moved here when ${name(settlement.payment.from)} paid ${name(settlement.payment.to)}`;
+    }
     return settlement ? settlementName(settlement) : 'Payment';
   }
   const settlementName = ({ payment }: SavedSettlement) =>
@@ -364,7 +368,7 @@
   }
 
   function pay(payment: PlannedPayment) {
-    const { clears, ...details } = payment;
+    const { clears, routes: _, ...details } = payment;
     graph?.pay(payment);
     settle(details, clears, payment.amountPaid
       ? `${name(payment.from, true)} paid ${name(payment.to)} ${money(payment.amountPaid)}` : 'Small debt cleared');
@@ -374,17 +378,39 @@
    * A debt can be larger than the payment between the same two people, when others
    * are paying part of it. Without saying so, Balances and Settle up seem to disagree.
    */
-  function restOfDebt({ from, to, clears }: PlannedPayment): string {
-    const onDebt = (debts: Debt[]) => debts.find((debt) => debt.from === from && debt.to === to)?.amount ?? 0;
-    const rest = onDebt(party.debts) - onDebt(clears);
+  function restOfDebt({ from, to, routes }: PlannedPayment): string {
+    if (routes.some((route) => isSwap(route, to))) return '';
+    const uses = ({ people }: Route) => people.some((person, i) => person === from && people[i + 1] === to);
+    const debt = party.debts.find((debt) => debt.from === from && debt.to === to)?.amount ?? 0;
+    const rest = debt - routes.filter(uses).reduce((sum, route) => sum + route.amount, 0);
     if (rest <= 0) return '';
-    const others = party.plan.payments.filter((other) => (other.from !== from || other.to !== to) && onDebt(other.clears));
+    const others = [...new Set(party.plan.payments.filter((other) => other.from !== from && other.routes.some(uses)).map((other) => name(other.from)))];
     const owes = `The other ${money(rest)} that ${name(from)} ${from === party.me ? 'owe' : 'owes'} ${name(to)}`;
-    return others.length ? `${owes} is covered by what ${list([...new Set(others.map((other) => name(other.from)))])} ${others.length === 1 && others[0]!.from !== party.me ? 'pays' : 'pay'}.`
+    return others.length ? `${owes} is covered by what ${list(others)} ${others.length === 1 && others[0] !== 'you' ? 'pays' : 'pay'}.`
       : `${owes} cancels out in a circle of debts.`;
   }
 
-  function settle(payment: Omit<PlannedPayment, 'clears'> | null, clears: Debt[], text: string) {
+  /** Whether part of a payment goes to someone other than the person owed. */
+  const isSwap = ({ people }: Route, to: string) => people.at(-1) !== to;
+
+  /** Who would have been paid without any swaps, such as "instead of Sam". */
+  function swapText({ to, routes }: PlannedPayment): string {
+    const swaps = routes.filter((route) => isSwap(route, to));
+    if (!swaps.length) return '';
+    const names = list([...new Set(swaps.map((route) => name(route.people.at(-1)!)))]);
+    return `${swaps.length < routes.length ? 'partly ' : ''}instead of ${names}`;
+  }
+
+  /** Explains a swap by what it always comes down to: what each of the two owes or is owed overall. */
+  function totalsText({ from, to, amountCleared }: PlannedPayment): string {
+    const [owed, due] = [-(party.balances.get(from) ?? 0), party.balances.get(to) ?? 0];
+    const part = (total: number) => (amountCleared === total ? 'all' : 'part');
+    const whose = (member: string) => (member === party.me ? 'yours' : `${name(member)}’s`);
+    return `${name(from, true)} ${from === party.me ? 'owe' : 'owes'} ${money(owed)} in total, and ${name(to)} ${to === party.me ? 'are' : 'is'} owed ${money(due)}. `
+      + `This clears ${part(owed)} of ${whose(from)} and ${part(due)} of ${whose(to)}. Swapping who pays whom takes fewer payments.`;
+  }
+
+  function settle(payment: Omit<PlannedPayment, 'clears' | 'routes'> | null, clears: ClearedDebt[], text: string) {
     open = null;
     const saving = party.settle(payment, clears);
     // Undo waits for the save, so it works however quickly it is tapped.
@@ -432,7 +458,7 @@
       {#each debt.sources as source (source.recordId)}
         <p>
           <span>
-            {sourceName(source)}{source.amount < 0 && source.type === 'expense'
+            {sourceName(source, debt)}{source.amount < 0 && source.type === 'expense'
               ? `, where ${name(debt.to)} owed ${name(debt.from)}` : ''}
           </span>
           <span>{money(source.amount)}</span>
@@ -455,7 +481,8 @@
 
 {#snippet settlementRow(settlement: SavedSettlement)}
   {@const payment = settlement.payment}
-  {@const routes = payment ? paymentRoutes({ ...payment, clears: settlement.clears }) : []}
+  {@const moved = settlement.clears.filter((debt) => debt.moved)}
+  {@const routes = payment && !moved.length ? paymentRoutes({ ...payment, clears: settlement.clears }) : []}
   <button class="row payment" aria-expanded={open === settlement.id} onclick={() => toggle(settlement.id)}>
     <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
     <span>{settlementName(settlement)}</span>
@@ -466,6 +493,8 @@
     <div class="info" transition:slide={moving} {@attach bringIntoView}>
       {#if !payment}
         <p>{list(settlement.clears.map((debt, i) => name(debt.from, i === 0)))} owed each other {money(settlement.clears[0]!.amount)} in a circle.</p>
+      {:else if moved.length}
+        {#each moved as debt (arrowKey(debt.from, debt.to))}<p>{name(debt.to, true)} then owed {name(debt.from)} {money(debt.amount)}, instead of {name(payment.to)}.</p>{/each}
       {:else if routes.some((route) => route.people.length > 2)}
         {#each routes as route (route.people.join())}<p><span>{explain(route, true)}</span><span>{money(route.amount)}</span></p>{/each}
       {/if}
@@ -491,7 +520,7 @@
     <button class="row" aria-expanded={open === key} onclick={() => toggle(key)}>
       <Marble {...marble(payment.from === who ? payment.to : payment.from)} />
       {#if payment.amountPaid}
-        <span>{name(payment.from, true)} {payment.from === party.me ? 'pay' : 'pays'} {name(payment.to)}</span>
+        <span>{name(payment.from, true)} {payment.from === party.me ? 'pay' : 'pays'} {name(payment.to)}{#if swapText(payment)}<small>{swapText(payment)}</small>{/if}</span>
         <em>{money(payment.amountPaid)}</em>
       {:else}
         <span>{name(payment.from, true)} {payment.from === party.me ? 'owe' : 'owes'} {name(payment.to)}<small>too small to pay</small></span>
@@ -504,7 +533,8 @@
   </div>
   {#if open === key}
     <div class="info" transition:slide={moving} {@attach bringIntoView}>
-      {#each paymentRoutes(payment) as route (route.people.join())}
+      {#if swapText(payment)}<p>{totalsText(payment)}</p>{:else}
+      {#each payment.routes as route (route.people.join())}
         <p>
           <span>
             {explain(route)}
@@ -512,6 +542,7 @@
           <span>{money(route.amount)}</span>
         </p>
       {/each}
+      {/if}
       {#if restOfDebt(payment)}<p>{restOfDebt(payment)}</p>{/if}
     </div>
   {/if}

@@ -178,3 +178,49 @@ test('the graph shrinks to a row while scrolling, without moving the list', asyn
   await page.getByRole('button', { name: 'Balances' }).click();
   await expect.poll(async () => (await page.locator('.graph').boundingBox())!.height).toBeGreaterThan(170);
 });
+
+test('swapping who pays whom is labelled, and recorded', async ({ page }) => {
+  await createParty(page);
+  await openManage(page);
+  for (const name of ['Ben', 'Cleo', 'Dan']) {
+    await page.getByLabel('Add someone by name').fill(name);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('button', { name: `Edit ${name}` })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Close' }).click();
+  // Anna owes Cleo 100 and Dan 200, and Ben owes Dan 100.
+  for (const [title, payer, sharer, amount] of [['Tea', 'Cleo', 'You', '100'], ['Fuel', 'Dan', 'You', '200'], ['Snacks', 'Dan', 'Ben', '100']] as const) {
+    await page.getByRole('button', { name: 'Add expense or payment' }).click();
+    await page.getByLabel('Amount', { exact: true }).fill(amount);
+    await page.getByLabel('What was it for?').fill(title);
+    await page.getByRole('group', { name: 'Paid by' }).getByRole('button', { name: payer }).click();
+    const split = page.getByRole('group', { name: 'Split between' });
+    await split.getByRole('button', { name: 'Everyone' }).click();
+    await split.getByRole('button', { name: sharer }).click();
+    await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+    await expect(page.getByRole('button', { name: title })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  const mine = page.getByRole('button', { name: /^You pay Dan/ });
+  await expect(mine).toContainText('partly instead of Cleo');
+  await mine.click();
+  await expect(page.getByText('You owe ₹300 in total, and Dan is owed ₹300. This clears all of yours and all of Dan’s.')).toBeVisible();
+  await page.screenshot({ path: 'test-results/swap.png' });
+  await page.getByRole('button', { name: 'Mark as paid: You to Dan' }).click();
+  await expect(page.getByText('You are settled')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Balances' }).click();
+  await page.getByRole('button', { name: /^Ben owes/ }).click();
+  await page.getByRole('button', { name: /^Ben owes Cleo/ }).click();
+  await expect(page.getByText('Moved here when you paid Dan')).toBeVisible();
+  await page.screenshot({ path: 'test-results/moved.png' });
+  await page.getByRole('button', { name: 'History' }).click();
+  await page.getByRole('button', { name: 'You paid Dan' }).click();
+  await expect(page.getByText('Ben then owed Cleo ₹100, instead of Dan.')).toBeVisible();
+
+  // The record has to survive being read back.
+  await page.reload();
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  await page.getByRole('button', { name: 'Mark as paid: Ben to Cleo' }).click();
+  await expect(page.getByText('Nobody owes anybody anything.')).toBeVisible();
+});

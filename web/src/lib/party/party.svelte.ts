@@ -1,7 +1,7 @@
 import type { ReadyPayment } from '../form/payment';
 import type { SavedExpense } from '../form/draft';
 import {
-  balances, calculateDebts, clearsForPayment, suggestPlan, type Debt, type MemberId, type Payment,
+  balances, calculateDebts, clearsForPayment, suggestPlan, type ClearedDebt, type Debt, type MemberId, type Payment,
 } from '../money';
 import { api, ApiError, type Log, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
@@ -69,7 +69,9 @@ export class Party {
   /** The currency cannot change once amounts depend on it. */
   hasEntries = $derived(this.#entries.size + this.unreadable > 0);
   debts = $derived(calculateDebts(this.expenses, this.settlements, this.info.currency, this.info.rounding));
-  plan = $derived(suggestPlan(this.debts, this.info.currency, this.info.rounding));
+  /** Before any payments, so that paying one person does not change the rest of the plan. */
+  #unpaid = $derived(calculateDebts(this.expenses, [], this.info.currency, this.info.rounding));
+  plan = $derived(suggestPlan(this.debts, this.info.currency, this.info.rounding, this.#unpaid));
   balances = $derived(balances(this.debts));
   /** Everyone in the party. Someone removed counts again if an edit leaves them with a debt. */
   members = $derived(this.people.filter((person) => !person.removed || this.hasDebts(person.id)));
@@ -330,7 +332,7 @@ export class Party {
   }
 
   /** Records a payment, or with null the cancelling of a loop of debts. */
-  async settle(payment: Payment | null, clears: Debt[]): Promise<string> {
+  async settle(payment: Payment | null, clears: ClearedDebt[]): Promise<string> {
     const settlement: SavedSettlement = { id: newId(), payment, clears, date: today(), created: Date.now() };
     await this.#save(settlement.id, { type: 'settlement', settlement }, false);
     return settlement.id;

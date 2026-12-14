@@ -1,4 +1,4 @@
-import { paymentRoutes, type Debt, type MemberId, type Plan, type PlannedPayment, type Route } from '../money';
+import { type Debt, type MemberId, type Plan, type PlannedPayment, type Route } from '../money';
 import { css, type RGB } from '../party/colours';
 import { clamp, curve, lengthOf, mix, mixPoint, slice, type Point } from './geometry';
 import { Spring } from './spring';
@@ -32,7 +32,8 @@ interface Arrow {
 /**
  * The part of a payment that follows one chain of debts. Strands are what is
  * drawn: with `merged` at 0 they lie exactly on the debts, and at 1 they form the
- * payment's arrow. That is how debts merge into payments with nothing fading.
+ * payment's arrow. That is how debts merge into payments with nothing fading. In a
+ * swap the payment goes to someone else, so the end of the arrow swings over to them.
  */
 interface Strand { arrow: Arrow | null; from: MemberId; to: MemberId; path: string[]; width: number }
 
@@ -137,7 +138,7 @@ export class Graph {
 
     this.#strands = scene.plan.payments.flatMap((payment) => {
       const arrow = this.#payments.get(arrowKey(payment.from, payment.to))!;
-      return paymentRoutes(payment).map((route) => ({
+      return payment.routes.map((route) => ({
         arrow, from: payment.from, to: payment.to, path: steps(route), width: this.#arrowWidth(route.amount),
       }));
     });
@@ -155,9 +156,11 @@ export class Graph {
   #carry(payment: PlannedPayment): void {
     const arrow = this.#payments.get(arrowKey(payment.from, payment.to));
     if (!arrow || this.reducedMotion) return;
-    for (const route of paymentRoutes(payment)) {
+    for (const route of payment.routes) {
+      // The money goes to the person paid, even if the debt was to someone else.
+      const merged = route.people.at(-1) === payment.to ? arrow.merged.value : 1;
       this.#leaving.add({
-        from: payment.from, to: payment.to, path: steps(route), coin: true, progress: 0, merged: arrow.merged.value,
+        from: payment.from, to: payment.to, path: steps(route), coin: true, progress: 0, merged,
         width: mix(this.#arrowWidth(route.amount), arrow.width.value, clamp(arrow.merged.value)),
       });
     }

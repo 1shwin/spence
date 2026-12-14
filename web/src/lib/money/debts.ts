@@ -18,12 +18,18 @@ export interface Payment {
   amountCleared: number;
 }
 
+/**
+ * A debt that a payment removes. If it was `moved`, it did not exist, so removing it
+ * makes one the other way around: `to` now owes `from`, instead of the person paid.
+ */
+export interface ClearedDebt extends Debt { moved?: true }
+
 export interface Settlement {
   id: string;
   /** Null when a loop of debts is cancelled without anyone paying. */
   payment: Payment | null;
   /** The real debts this removes. */
-  clears: Debt[];
+  clears: ClearedDebt[];
 }
 
 /** One expense or settlement's effect on a debt. Negative amounts reduce it. */

@@ -71,7 +71,7 @@ Payload contents:
 - **Party:** name, default currency, rates, rounding mode
 - **Member:** name
 - **Expense:** title, notes, date, currency, rate used, payers with amounts, split method and inputs, items, discount, tax
-- **Settlement:** from, to, amount paid, amount cleared, list of debts cleared, date, notes, and the original amount, currency and rate if it was paid in another currency
+- **Settlement:** from, to, amount paid, amount cleared, list of debts cleared or moved, date, notes, and the original amount, currency and rate if it was paid in another currency
 - **Activity:** who, what, when, and what it replaced
 
 A change and its activity entry are sent together and saved together. Activity entries cannot be edited, and are erased along with the expense or payment they are about.
@@ -95,15 +95,20 @@ Writes send the version they were based on. If it is out of date, the server rej
 Two views, clearly labelled:
 
 - **Who owes whom, and for what:** the real debts from expenses.
-- **Suggested plan:** fewer payments that reach the same result.
+- **Suggested plan:** the fewest payments that reach the same result.
 
-The plan only suggests payments that follow a chain of real debts. If A owes B and B owes C, A can pay C, and the app can show why. This is sometimes more than the theoretical minimum number of payments. **[assumed]**
+The plan always has as few payments as possible, for up to 15 people with something to settle. Larger groups get a quick estimate, which still has fewer payments than people.
+
+- **Chains:** if A owes B and B owes C, A can pay C.
+- **Swaps:** if A owes B and C owes D, A can pay D and C can pay B. Someone may therefore be asked to pay a person they do not owe. The row says "instead of B", and opening it shows what both people owe or are owed in total.
+- Among equally short plans, payments that follow real debts are preferred, but the one with the fewest swaps is not searched for. Fewer payments matter more than explaining each one.
+- Recording one payment never changes the others. The plan is made from the expenses alone and keeps what is still unpaid. A new plan is made only when an expense changes, or a payment outside the plan means the old one no longer fits or is no longer the shortest.
 
 Debts that form a loop (A owes B, B owes C, C owes A) cancel out without a payment. The plan lists these separately, and confirming one records a settlement with no payment.
 
-A payment of any other size clears the direct debt first, then chains. Anything left over means the receiver now owes the payer.
+A payment of any other size clears the direct debt first, then chains, then swaps. Anything left over means the receiver now owes the payer.
 
-Marking a plan payment as paid records the debts it clears along that chain. If an expense is edited later, an over-cleared debt becomes a debt in the other direction.
+Marking a plan payment as paid records the debts it clears along that chain. A swap also moves a debt: once A has paid D, C owes B instead of D. Balances says where such a debt came from. If an expense is edited later, an over-cleared debt becomes a debt in the other direction.
 
 ### Debt graph
 
@@ -118,7 +123,8 @@ The graph shows the shape of the group's debts. It is there to be enjoyed, not t
 Arrows move and merge; they never fade in or out:
 
 - **Debts to plan:** each debt splits into the parts that belong to each payment. Those parts slide together and become the payment's arrow. Going back reverses this, even midway.
-- **Opening a payment:** its arrow bends back through the people it passes.
+- **Swaps:** the end of the arrow swings over to the person who is paid instead.
+- **Opening a payment:** its arrow bends back through the people it passes, or to the person originally owed.
 - **Paying:** a marble carries the money along each route and the arrow shortens behind it.
 - **New debts** grow out of the person who owes. Removed debts shorten into the person owed.
 - **All settled:** the marbles gather in the middle. When the last debt is cleared they hop, with a short burst in everyone's colours.
