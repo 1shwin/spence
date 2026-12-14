@@ -31,7 +31,7 @@
     busy = true;
     try {
       await party.signOut(device);
-      onmessage('Signed out.');
+      onmessage('Signed out');
     } catch (error) {
       onmessage(failureText(error));
     } finally {
@@ -42,8 +42,7 @@
   }
 </script>
 
-<section>
-  <h2>Devices</h2>
+<div class="devices">
   {#if problem}<p class="dim">{problem}</p>
   {:else if devices}
     <ul>
@@ -65,10 +64,10 @@
     </ul>
     {#if others.length}<p class="dim">A device can come back with the link. To keep someone out, reset the link instead.</p>{/if}
   {:else}<p class="dim">{party.offline ? 'Shown when you are online.' : 'Loading…'}</p>{/if}
-</section>
+</div>
 
 <style>
-  section { display: grid; gap: 14px; margin-top: 12px; }
+  .devices { display: grid; gap: 14px; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   li { min-height: 52px; display: flex; align-items: center; gap: 12px; font-weight: 500; overflow-wrap: anywhere; }
   span { flex: 1; display: grid; line-height: 1.3; }

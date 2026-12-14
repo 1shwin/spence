@@ -1,16 +1,23 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import Segments from './Segments.svelte';
+
+  type Kind = 'expense' | 'payment';
+
   /** Chooses what the plus button records. */
-  let { kind, onswitch }: { kind: 'expense' | 'payment'; onswitch: () => void } = $props();
+  let { kind, arriving, onswitch }: {
+    kind: Kind;
+    /** True when this form has just replaced the other one, so that the marker slides over. */
+    arriving: boolean;
+    onswitch: () => void;
+  } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let shown = $state<Kind>(arriving ? (kind === 'expense' ? 'payment' : 'expense') : kind);
+  onMount(() => {
+    const frame = requestAnimationFrame(() => (shown = kind));
+    return () => cancelAnimationFrame(frame);
+  });
 </script>
 
-<div role="group" aria-label="What to add">
-  {#each [['expense', 'Expense'], ['payment', 'Payment']] as [key, label] (key)}
-    <button type="button" aria-pressed={kind === key} onclick={() => kind !== key && onswitch()}>{label}</button>
-  {/each}
-</div>
-
-<style>
-  div { display: flex; }
-  button { min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 18px; font-weight: 700; color: var(--dim); }
-  [aria-pressed='true'] { background: var(--fill); color: var(--ink); }
-</style>
+<Segments options={[['expense', 'Expense'], ['payment', 'Payment']]} value={shown} label="What to add" onchoose={onswitch} />

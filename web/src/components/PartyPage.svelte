@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { slide } from 'svelte/transition';
+  import { scale, slide } from 'svelte/transition';
   import { flip } from 'svelte/animate';
-  import { prefersReducedMotion } from 'svelte/motion';
+  import { speed } from '../lib/motion';
   import { formatMoney } from '../lib/form/amount';
   import {
     breakDownExpense, calculateBill, paymentRoutes, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
@@ -26,6 +26,7 @@
   import PaymentSheet from './PaymentSheet.svelte';
   import ManageSheet from './ManageSheet.svelte';
   import Roll from './Roll.svelte';
+  import Toast, { type Message } from './Toast.svelte';
 
   let { id, secret, onhome }: { id: string; secret: string; onhome: () => void } = $props();
 
@@ -55,11 +56,15 @@
   /** New ones set aside by switching between an expense and a payment. */
   let parked = $state.raw<{ expense?: Draft | undefined; payment?: PaymentDraft | undefined }>({});
   let switching = $state(false);
-  let managing = $state(false);
+  let managing = $state.raw<{ exporting?: boolean } | null>(null);
+  /** Choosing who this device belongs to again. */
+  let switchingPerson = $state(false);
   /** Shows the activity log, for everything or one expense or payment. */
   let log = $state.raw<{ record?: string } | null>(null);
   let query = $state('');
-  let toast = $state.raw<{ text: string; action?: string; run?: () => unknown } | null>(null);
+  /** Leaves expenses out of the history. */
+  let onlyPayments = $state(false);
+  let toast = $state.raw<Message | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let graph = $state<Graph>();
   let listBox = $state<HTMLDivElement>();
@@ -71,6 +76,7 @@
       : `on ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} at ${time}`;
   });
   const who = $derived(focus ?? party.me);
+  const alone = $derived(party.members.length < 2);
   const balance = $derived(party.balances.get(who) ?? 0);
   const money = (amount: number) => formatMoney(amount, party.info.currency);
   const me = $derived(colourOf(party.member(party.me).colour));
@@ -118,7 +124,7 @@
   const searching = $derived(query.trim() !== '');
   const items = $derived.by((): Item[] => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const expenses = party.expenses.filter((expense) =>
+    const expenses = party.expenses.filter((expense) => !onlyPayments &&
       (!focus || expense.payers.some((payer) => payer.member === focus) || peopleIn(expense).includes(focus)) &&
       matches(expense, words));
     const settlements = party.settlements.filter((settlement) => {
@@ -210,7 +216,7 @@
     if (party.status !== 'ready' || checked) return;
     checked = true;
     if (expiring && !party.offline) {
-      offer(`This party was close to being deleted. It is now kept for another ${party.retentionDays} days.`, 'Export', () => (managing = true));
+      offer(`This party was close to being deleted. It is now kept for another ${party.retentionDays} days.`, 'Export', () => (managing = { exporting: true }));
     }
     const unfinished = loadUnfinished(party.id);
     if (unfinished) {
@@ -279,8 +285,13 @@
       listBox?.removeEventListener('wheel', stop);
     };
   }
+  /** Which way the list comes in: from the side of the tab that was chosen. */
+  let direction = $state(0);
   function select(next: Tab) {
+    const position = (key: Tab) => tabs.findIndex(([other]) => other === key);
+    direction = Math.sign(position(next) - position(tab));
     tab = next;
+    onlyPayments = false;
     open = openDebt = null;
     if (listBox) listBox.scrollTop = 0;
   }
@@ -328,6 +339,7 @@
   function saved(expense: SavedExpense, previous: SavedExpense | undefined) {
     sheet = null;
     query = '';
+    onlyPayments = false;
     focus = open = null;
     tab = 'history';
     say(previous ? 'Changes saved' : 'Expense added', () =>
@@ -347,6 +359,20 @@
       ? `${name(payment.from, true)} paid ${name(payment.to)} ${money(payment.amountPaid)}` : 'Small debt cleared');
   }
 
+  /**
+   * A debt can be larger than the payment between the same two people, when others
+   * are paying part of it. Without saying so, Balances and Settle up seem to disagree.
+   */
+  function restOfDebt({ from, to, clears }: PlannedPayment): string {
+    const onDebt = (debts: Debt[]) => debts.find((debt) => debt.from === from && debt.to === to)?.amount ?? 0;
+    const rest = onDebt(party.debts) - onDebt(clears);
+    if (rest <= 0) return '';
+    const others = party.plan.payments.filter((other) => (other.from !== from || other.to !== to) && onDebt(other.clears));
+    const owes = `The other ${money(rest)} that ${name(from)} ${from === party.me ? 'owe' : 'owes'} ${name(to)}`;
+    return others.length ? `${owes} is covered by what ${list([...new Set(others.map((other) => name(other.from)))])} ${others.length === 1 && others[0]!.from !== party.me ? 'pays' : 'pay'}.`
+      : `${owes} cancels out in a circle of debts.`;
+  }
+
   function settle(payment: Omit<PlannedPayment, 'clears'> | null, clears: Debt[], text: string) {
     open = null;
     const saving = party.settle(payment, clears);
@@ -358,6 +384,7 @@
   function savedPayment(payment: SavedSettlement, previous: SavedSettlement | undefined) {
     sheet = null;
     query = '';
+    onlyPayments = false;
     focus = open = null;
     tab = 'history';
     say(previous ? 'Payment changed' : 'Payment added', () =>
@@ -372,7 +399,7 @@
     if (result === 'failed') say('This browser does not allow copying');
   }
 
-  const moving = $derived({ duration: prefersReducedMotion.current ? 0 : 260 });
+  const moving = $derived({ duration: speed('normal') });
 </script>
 
 <svelte:head><title>{party.info.name ? `${party.info.name} · Spence` : 'Spence'}</title></svelte:head>
@@ -422,6 +449,7 @@
     <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
     <span>{settlementName(settlement)}</span>
     {#if payment?.amountPaid}<em>{paidText(settlement, party.info.currency)}</em>{/if}
+    <i class="chevron"></i>
   </button>
   {#if open === settlement.id}
     <div class="info" transition:slide={moving} {@attach bringToTop}>
@@ -437,10 +465,10 @@
       {@render changesLink(settlement.id)}
       <div class="actions">
         {#if payment?.amountPaid}
-          <button class="quiet" disabled={party.offline} onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
-          <button class="quiet" disabled={party.offline} onclick={() => duplicatePayment(settlement)}>Duplicate</button>
+          <button class="chip" disabled={party.offline} onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
+          <button class="chip" disabled={party.offline} onclick={() => duplicatePayment(settlement)}>Duplicate</button>
         {/if}
-        <button class="quiet" disabled={party.offline} onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
+        <button class="chip" disabled={party.offline} onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
       </div>
     </div>
   {/if}
@@ -458,8 +486,9 @@
         <span>{name(payment.from, true)} {payment.from === party.me ? 'owe' : 'owes'} {name(payment.to)}<small>too small to pay</small></span>
         <em>{money(payment.amountCleared)}</em>
       {/if}
+      <i class="chevron"></i>
     </button>
-    <button class="paid" disabled={party.offline} onclick={() => pay(payment)}
+    <button class="chip paid" disabled={party.offline} onclick={() => pay(payment)}
       aria-label="{payment.amountPaid ? 'Mark as paid' : 'Clear'}: {name(payment.from, true)} to {name(payment.to)}">{payment.amountPaid ? 'Mark paid' : 'Clear'}</button>
   </div>
   {#if open === key}
@@ -472,22 +501,23 @@
           <span>{money(route.amount)}</span>
         </p>
       {/each}
+      {#if restOfDebt(payment)}<p>{restOfDebt(payment)}</p>{/if}
     </div>
   {/if}
 {/snippet}
 
 {#snippet othersToggle(count: number, shown: boolean)}
   <button class="more" aria-expanded={shown} onclick={() => (showOthers = !showOthers)}>
-    {shown ? 'Hide' : count} between others
+    {count} between others<i class="chevron"></i>
   </button>
 {/snippet}
 
-{#if party.status === 'join'}
-  <Join {party} />
+{#if party.status === 'join' || switchingPerson}
+  <Join {party} oncancel={switchingPerson && party.status === 'ready' ? () => (switchingPerson = false) : undefined} ondone={() => (switchingPerson = false)} />
 {:else if party.status !== 'ready'}
   <main class="page">
     {#if party.status === 'loading'}
-      <p class="dim">Opening…</p>
+      <p class="dim wait">Opening…</p>
     {:else}
       <h1>
         {party.status === 'denied' ? 'This link does not work'
@@ -506,21 +536,26 @@
     {/if}
   </main>
 {:else}
-  <main>
+  <main class="party-page arrive">
     <header>
       <button class="party" onclick={onhome} aria-label="All parties, now in {party.info.name}">{party.info.name}</button>
-      <button class="quiet" onclick={() => (managing = true)}>{party.members.length > 1 ? 'Manage' : 'Invite people'}</button>
+      <button class="chip" onclick={() => (managing = {})}>{alone && party.hasEntries ? 'Invite people' : 'Manage'}</button>
     </header>
     {#if party.offline}
       <p class="offline" role="status" transition:slide={moving}>No connection, so nothing can be changed. Last updated {lastUpdated}.</p>
     {/if}
     <div class="balance">
+      <div>
       <span class="dim">
         {name(who, true)}
         {balance < 0 ? (who === party.me ? 'owe' : 'owes')
           : `${who === party.me ? 'are' : 'is'} ${balance > 0 ? 'owed' : party.debts.some(involves) ? 'even' : 'settled'}`}
       </span>
       <div class="big"><Roll text={money(Math.abs(balance))} /></div>
+      </div>
+      {#if focus}
+        <button class="chip" aria-label="Stop showing only {name(focus)}" onclick={() => look(focus!)} transition:scale={{ start: 0.6, duration: speed('normal') }}>{name(focus, true)}<i class="cross"></i></button>
+      {/if}
     </div>
     <Graph bind:this={graph} people={ordered} {scene} {focus} onfocus={look} />
 
@@ -528,8 +563,12 @@
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
+      {#key tab}<div class:arrive={direction} style:--from-x="{direction * 28}px">
       {#if tab === 'history'}
-        {#if party.expenses.length + party.settlements.length > 5 || searching}
+        {#if onlyPayments}
+          <button class="chip filter" aria-label="Show everything, not only payments" onclick={() => (onlyPayments = false)}>Only payments<i class="cross"></i></button>
+        {/if}
+        {#if !onlyPayments && party.expenses.length + party.settlements.length > 5 || searching}
           <input class="search" type="search" placeholder="Search" aria-label="Search history" autocomplete="off" bind:value={query} />
         {/if}
         {#each items as { id: key, date, expense, settlement }, i (key)}
@@ -540,6 +579,7 @@
                 <Marble {...marble(expense.payers[0]!.member)} />
                 <span>{expense.title || 'Expense'}</span>
                 <em>{total(expense)}</em>
+                <i class="chevron"></i>
               </button>
               {#if open === expense.id}
                 {@const among = peopleIn(expense)}
@@ -571,16 +611,23 @@
                   {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
                   {@render changesLink(expense.id)}
                   <div class="actions">
-                    <button class="quiet" disabled={party.offline} onclick={() => edit(expense)}>Edit</button>
-                    <button class="quiet" disabled={party.offline} onclick={() => duplicate(expense)}>Duplicate</button>
-                    <button class="quiet" disabled={party.offline} onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
+                    <button class="chip" disabled={party.offline} onclick={() => edit(expense)}>Edit</button>
+                    <button class="chip" disabled={party.offline} onclick={() => duplicate(expense)}>Duplicate</button>
+                    <button class="chip" disabled={party.offline} onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
                   </div>
                 </div>
               {/if}
             {/if}
           </div>
         {:else}
-          <p class="empty dim">{searching ? 'Nothing found.' : focus ? `Nothing with ${name(focus)} yet.` : 'Add your first expense with the plus button.'}</p>
+          {#if alone && !searching && !focus && !onlyPayments}
+            <div class="empty start">
+              <button class="primary" onclick={() => (managing = {})}>Invite people</button>
+              <p class="dim">Or add your first expense with the plus button.</p>
+            </div>
+          {:else}
+            <p class="empty dim">{searching ? 'Nothing found.' : onlyPayments ? 'No payments yet.' : focus ? `Nothing with ${name(focus)} yet.` : 'Add your first expense with the plus button.'}</p>
+          {/if}
         {/each}
       {:else if tab === 'balances'}
         {#each unsettled as person (person.id)}
@@ -628,7 +675,7 @@
           {#each party.plan.loops as loop (loop.map((d) => d.from).join())}
             <div class="split" transition:slide={moving}>
               <p class="row loop">{list(loop.map((debt, i) => name(debt.from, i === 0)))} owe each other {money(loop[0]!.amount)} in a circle, so it cancels out.</p>
-              <button class="paid" disabled={party.offline} onclick={() => settle(null, loop, 'Debts cancelled out')}>Clear</button>
+              <button class="chip paid" disabled={party.offline} onclick={() => settle(null, loop, 'Debts cancelled out')}>Clear</button>
             </div>
           {/each}
         {/if}
@@ -636,19 +683,16 @@
           <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'have' : 'has'} nothing to settle.` : 'Nobody owes anybody anything.'}</p>
         {/if}
         {#if party.plan.payments.some((p) => p.amountPaid)}
-          <div class="actions"><button class="quiet" onclick={shareSummary}>Share summary</button></div>
+          <div class="actions"><button class="chip" onclick={shareSummary}>Share summary</button></div>
         {/if}
         {#if party.settlements.length}
-          <button class="more past" onclick={() => { select('history'); query = 'payment'; }}>See past payments</button>
+          <button class="more past" onclick={() => { select('history'); onlyPayments = true; }}>See past payments</button>
         {/if}
       {/if}
+      </div>{/key}
     </div>
 
-    {#if toast}
-      <div class="toast" role="status" transition:slide={moving}>
-        <span>{toast.text}</span>{#if toast.action}<button onclick={act}>{toast.action}</button>{/if}
-      </div>
-    {/if}
+    <div class="toasts"><Toast message={toast} onact={act} /></div>
     <div class="bar">
       <div class="tabs" role="group" aria-label="View">
         <span class="marker" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
@@ -670,21 +714,31 @@
       onclose={() => (sheet = null)} onsaved={savedPayment} />
   {/if}
   {#if managing}
-    <ManageSheet {party} tint={css(me)} onclose={() => (managing = false)} onleave={onhome} onactivity={() => (log = {})} />
+    <ManageSheet {party} tint={css(me)} exporting={managing.exporting} onclose={() => (managing = null)} onleave={onhome}
+      onactivity={() => (log = {})} onswitch={() => { managing = null; focus = open = openDebt = null; switchingPerson = true; }} />
   {/if}
   {#if log}<ActivitySheet {party} record={log.record} tint={css(me)} onclose={() => (log = null)} />{/if}
 {/if}
 
 <style>
-  main:not(.page) {
+  .party-page {
+    --from-y: 12px;
     position: relative; max-width: 480px; height: 100%; margin: auto; display: flex; flex-direction: column;
     padding: calc(12px + env(safe-area-inset-top)) 20px 0;
   }
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .party { min-height: 44px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
-  .offline { margin: 4px 0; padding: 10px 14px; border-radius: 14px; background: var(--fill); font-size: 15px; }
-  header .quiet { flex: none; }
+  .offline { margin: 4px 0; padding: 10px 14px; border-radius: var(--box); background: var(--fill); font-size: 15px; }
+  header .chip { flex: none; }
+  .balance { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .balance .chip { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cross { position: relative; display: inline-block; width: 12px; height: 12px; margin-left: 10px; vertical-align: -1px; }
+  .cross::before, .cross::after { content: ''; position: absolute; inset: 5px -1px; border-radius: 2px; background: currentColor; rotate: 45deg; }
+  .cross::after { rotate: -45deg; }
+  .filter { margin-top: 8px; }
+  /* Most parties open at once, so a message would only flash. */
+  .wait { animation: arrive var(--normal) 0.4s backwards; }
   .big { font-size: clamp(34px, 12vw, 46px); font-weight: 700; letter-spacing: -0.03em; }
   /* As wide as the screen, with its contents in line with the page. */
   .bar {
@@ -692,12 +746,12 @@
     background: var(--fill);
   }
   .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-left: -12px; }
-  .tabs button { height: 54px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color 0.2s; }
+  .tabs button { height: 54px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color var(--quick); }
   .tabs [aria-pressed='true'] { color: var(--ink); }
-  .marker { position: absolute; inset: 0 auto auto 0; width: 33.333%; height: 3px; transition: transform 0.45s var(--spring); }
+  .marker { position: absolute; inset: 0 auto auto 0; width: 33.333%; height: 3px; transition: transform calc(var(--normal) * 1.8) var(--spring); }
   .marker::before { content: ''; position: absolute; inset: 0 14px; border-radius: 0 0 3px 3px; background: var(--ink); }
   .list {
-    flex: 1; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: none;
+    flex: 1; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: none;
     margin: 0 -8px; padding: 0 8px 84px;
   }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
@@ -705,15 +759,18 @@
   em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
   .split { display: flex; align-items: center; gap: 12px; }
   .split .row { flex: 1; }
-  .paid { flex: none; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--fill); font-size: 15px; font-weight: 600; transition: scale 0.3s var(--spring); }
-  .paid:active { scale: 0.9; }
+  /* On small phones the amount goes under the name, which needs the space. */
+  @media (max-width: 400px) {
+    .split button.row { display: grid; grid-template-columns: auto 1fr auto; row-gap: 0; padding: 4px 0; }
+    .split button.row em { grid-area: 2 / 2; }
+    .split button.row > :global(:first-child), .split button.row .chevron { grid-row: 1 / 3; }
+  }
+  .paid { flex: none; padding: 0 14px; }
   .payment, .loop { color: var(--dim); }
   small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
-  .chevron { flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate 0.3s var(--spring), margin 0.2s; }
-  [aria-expanded='true'] > .chevron { rotate: 225deg; margin-top: 4px; }
   /* Lines between people, except beside an opened one, which has a background. */
   .person:not(.shown) + .person:not(.shown)::before { content: ''; position: absolute; inset: 0 8px auto; border-top: 1px solid var(--line); }
-  .person { position: relative; margin: 0 -8px; padding: 0 8px; border-radius: 20px; transition: background-color 0.2s; }
+  .person { position: relative; margin: 0 -8px; padding: 0 8px; border-radius: 20px; transition: background-color var(--quick); }
   .person.shown { overflow: clip; background: var(--fill); }
   .person .row { padding: 6px 0; }
   /* Keeps whose debts these are in view while scrolling through them. */
@@ -738,25 +795,21 @@
   .info p:not(:has(span)) { display: block; }
   .list h3 { margin: 12px 0 0; color: var(--dim); font-size: 14px; font-weight: 500; }
   .changes { min-height: 36px; color: var(--dim); font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
-  .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--fill); }
+  .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: var(--pill); background: var(--fill); }
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
   .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; color: var(--ink); }
-  .actions .quiet { padding: 0 6px; }
+  .actions .chip { padding: 0 6px; }
   /* Back out to the edge of the page, past the indent. */
   .info .actions { margin-left: -38px; }
   .item + .item:not(.first) { border-top: 1px solid var(--line); }
-  .more.past { padding-left: 0; text-align: center; }
-  .more { width: 100%; min-height: 48px; padding-left: 38px; color: var(--dim); text-align: left; font-weight: 500; }
+  .more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding-left: 38px; color: var(--dim); text-align: left; font-weight: 500; }
+  .more.past { justify-content: center; padding-left: 0; }
   .empty { padding: 34px 10px; text-align: center; }
+  .start { display: grid; gap: 14px; justify-items: center; }
   .notice { padding: 10px 0; font-size: 15px; }
-  .toast {
-    position: absolute; left: 50%; translate: -50%; bottom: calc(82px + env(safe-area-inset-bottom)); width: max-content;
-    display: flex; align-items: center; gap: 8px; max-width: calc(100% - 40px); min-height: 48px; padding: 0 20px;
-    border-radius: 24px; background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 500;
-  }
-  .toast button { min-height: 48px; padding: 0 4px 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-  .add { position: relative; flex: none; width: 66px; height: 66px; margin: -18px 0 6px; border-radius: 50%; transition: scale 0.4s var(--spring); }
+  .toasts { position: absolute; inset: auto 20px calc(82px + env(safe-area-inset-bottom)); pointer-events: none; }
+  .add { position: relative; flex: none; width: 66px; height: 66px; margin: -18px 0 6px; border-radius: 50%; transition: scale var(--normal) var(--spring); }
   .add:active { scale: 0.9; }
   .add::before, .add::after { content: ''; position: absolute; left: 21px; right: 21px; top: 31.5px; height: 3px; border-radius: 2px; background: currentColor; }
   .add::after { rotate: 90deg; }

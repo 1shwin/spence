@@ -18,6 +18,6 @@
 <style>
   .roll { display: flex; height: 1.1em; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .digit { height: 1.1em; overflow: hidden; }
-  .digit > span { display: block; transition: transform 0.5s var(--out); }
+  .digit > span { display: block; transition: transform calc(var(--normal) * 2) var(--out); }
   b { display: block; height: 1.1em; font-weight: inherit; }
 </style>

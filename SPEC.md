@@ -46,7 +46,7 @@ The consequence is that the server cannot validate contents or calculate balance
 - Link: `https://host/p/<partyId>#<secret>`. The part after `#` is not sent to the server.
 - The client derives two values from the secret: an encryption key and an access token. The server stores only a hash of the token.
 - Anyone with the link can view and edit the whole party.
-- Joining: open the link, tap your name or add one, done. The server then sets a random, HttpOnly, Secure device cookie.
+- Joining: open the link, tap your name or add one, done. Someone who tapped the wrong name can change it under Devices. The server then sets a random, HttpOnly, Secure device cookie.
 - Members can use any number of devices. A device is signed out after 90 days without opening the party, and can rejoin with the link. **[assumed: 90 days]**
 - Anyone in the party can see its devices, with the day each was last seen, and sign one out. A signed-out device can still rejoin if it has the link; only resetting the link prevents that.
 - Cookies are separate for each party, so the server cannot use them to link one device's parties together.
@@ -135,6 +135,12 @@ Arrows move and merge; they never fade in or out:
 - Where several people can be chosen, each has a tick and the first button selects everyone. Who paid is one person until "Several" is chosen.
 - Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls it to the top of the list.
 - The tabs are a flat bar along the bottom edge, beside a taller plus button. The rest of the screen is for content.
+- A choice between a few options is one grey track with a marker that slides. Every other button is the same grey pill, apart from one main button per screen.
+- What can be undone happens straight away and offers Undo. What cannot asks first, with a red button. Red is used for nothing else that can be pressed.
+- The save button stays in reach, and says what is missing until the form can be saved.
+- Anything that filters the list shows a button that clears it.
+- Managing a party starts with people and the invitation. Everything else is folded under its heading.
+- When a payment is smaller than the debt between the same two people, opening it says who covers the rest.
 - Panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.
 - You come first. Suggested payments between other people are collapsed into one line.
 - "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
@@ -146,6 +152,7 @@ Arrows move and merge; they never fade in or out:
 - Marbles and arrows move on springs, with a slight overshoot. Text, typing and panels use short movements without bounce.
 - Every animation can be interrupted or reversed, and none blocks input.
 - Motion explains a change; nothing moves just for decoration while idle.
+- There are three speeds: quick for colours, normal for movement and one for panels.
 - With reduced motion turned on, changes are immediate.
 
 ## Editing expenses

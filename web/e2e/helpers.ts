@@ -29,4 +29,7 @@ export async function addExpense(page: Page, title: string, amount: string): Pro
   await expect(page.getByRole('button', { name: title })).toBeVisible();
 }
 
-export const openManage = (page: Page) => page.getByRole('button', { name: /^(Manage|Invite people)$/ }).click();
+export const openManage = (page: Page) => page.getByRole('button', { name: /^(Manage|Invite people)$/ }).first().click();
+
+/** Opens one of the folded parts of the manage panel. */
+export const unfold = (page: Page, title: string) => page.getByRole('button', { name: title, exact: true }).click();

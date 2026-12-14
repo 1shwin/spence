@@ -318,6 +318,7 @@ export class Graph {
       line = along.map((point, j) => mixPoint(point, direct[j]!, merged));
     }
 
+    // Strands keep their own colour until they have nearly met, as a blend looks muddy.
     let width: number;
     let dim = 0;
     let shown = 1;
@@ -347,7 +348,7 @@ export class Graph {
     return {
       dim,
       width: width * mix(1, 0.45, clamp(dim)),
-      colour: mixColour(loop ? colour : mixColour(colour, payerColour, m), this.quiet, dim),
+      colour: mixColour(loop ? colour : mixColour(colour, payerColour, (m - 0.75) / 0.25), this.quiet, dim),
       line: slice(line, from0, to0),
       head: head * mix(1, 0.5, clamp(dim)),
       coin: leaving?.coin && gone < 1 && (gone > 0 || i === 0) ? (slice(line, gone * length, length)[0] ?? null) : null,

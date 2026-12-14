@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addExpense, createParty, join, openManage } from './helpers';
+import { addExpense, createParty, join, openManage, unfold } from './helpers';
 
 test('the server never receives names, titles, amounts or the secret', async ({ page }) => {
   const sent: string[] = [];
@@ -26,8 +26,9 @@ test('resetting the link shuts out other devices until they get the new one', as
   await expect(page.getByRole('button', { name: 'Taxi' })).toBeVisible();
 
   await openManage(page);
-  await page.getByRole('button', { name: 'Reset link' }).click();
-  await page.getByRole('button', { name: 'Reset link' }).click();
+  await unfold(page, 'Reset link');
+  await page.getByRole('button', { name: 'Reset the link' }).click();
+  await page.getByRole('button', { name: 'Yes, reset it' }).click();
   await expect(page.getByText('Link reset. Share the new one.')).toBeVisible();
   const fresh = await page.getByRole('textbox', { name: 'Party link' }).inputValue();
   expect(fresh).not.toBe(old);
@@ -53,8 +54,9 @@ test('a reset whose answer is lost does not lock anyone out', async ({ page, con
     await route.abort();
   });
   await openManage(page);
-  await page.getByRole('button', { name: 'Reset link' }).click();
-  await page.getByRole('button', { name: 'Reset link' }).click();
+  await unfold(page, 'Reset link');
+  await page.getByRole('button', { name: 'Reset the link' }).click();
+  await page.getByRole('button', { name: 'Yes, reset it' }).click();
   await expect(page.getByText('You seem to be offline')).toBeVisible();
   await context.clearCookies(); // the new cookie was in the lost answer
   await page.goto('/');

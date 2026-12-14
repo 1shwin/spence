@@ -36,7 +36,7 @@
   <label class="symbol">
     {symbolOf(currency)}<select aria-label="Currency" value={currency.code} onchange={(event) => choose(event.currentTarget.value)}>
       {#each currencies as option (option.code)}<option value={option.code}>{option.code}, {currencyName(option.code)}</option>{/each}
-    </select>
+    </select><i></i>
   </label>
   <AmountInput {currency} {value} symbol={false} {placeholder} aria-label="Amount" data-focus={autofocus ? '' : undefined} {onvalue} />
 </div>
@@ -58,7 +58,9 @@
   .amount { display: flex; justify-content: center; align-items: center; font-size: clamp(34px, 13vw, 58px); font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .amount :global(.money) { outline: 0; }
   .amount :global(input) { height: 1.3em; caret-color: currentColor; }
-  .symbol { position: relative; flex: none; padding: 0 2px; text-decoration: underline dotted 2px; text-underline-offset: 0.18em; cursor: pointer; white-space: pre; }
+  .symbol { position: relative; flex: none; padding: 0 2px; display: flex; align-items: center; gap: 7px; margin-right: 8px; cursor: pointer; white-space: pre; }
+  /* Shows that the symbol is a menu. */
+  i { width: 8px; height: 8px; margin-top: -4px; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: 45deg; }
   select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
   .symbol:focus-within { outline: 3px solid #4b63ff; border-radius: 8px; }
   .rate { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; }

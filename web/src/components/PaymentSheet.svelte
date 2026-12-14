@@ -34,6 +34,8 @@
   // svelte-ignore state_referenced_locally
   const [initial, recovered] = [JSON.stringify(start), resumed];
   // svelte-ignore state_referenced_locally
+  const swapped = instant;
+  // svelte-ignore state_referenced_locally
   let draft = $state.raw(start);
   // svelte-ignore state_referenced_locally
   let before = $state.raw(opened);
@@ -76,6 +78,16 @@
       date === draft.date && payment?.from === draft.from && payment.to === draft.to && payment.amountPaid === result.amount),
   );
 
+  /** What to do before this can be saved, shown on the button itself. */
+  const missing = $derived(
+    result.payment ? ''
+      : result.amountError || result.rateError ? 'Check the amount'
+      : !draft.amount.trim() || result.amount === 0 ? 'Enter an amount'
+      : foreign && !draft.rate ? 'Enter an exchange rate'
+      : !draft.from ? 'Choose who paid'
+      : !draft.to ? 'Choose who was paid' : 'Check the amount',
+  );
+
   // Keep what was typed in case the app closes before it is saved.
   $effect(() => {
     if (unsaved) saveUnfinished(party.id, { kind: 'payment', draft, opened: before ?? null });
@@ -112,14 +124,14 @@
   }
 </script>
 
-{#snippet kinds()}<KindSwitch kind="payment" onswitch={() => onswitch?.(unsaved ? draft : null)} />{/snippet}
+{#snippet kinds()}<KindSwitch kind="payment" arriving={swapped} onswitch={() => onswitch?.(unsaved ? draft : null)} />{/snippet}
 
 <Sheet title={before ? 'Edit payment' : 'New payment'} heading={onswitch && kinds} {unsaved} {instant} {tint} onclose={discard}>
   {#if theirs}
     <Conflict what="payment" differences={differencesBetween(describe(draft), describe(editPayment(theirs, info.currency)))}
       onmine={() => { before = theirs!; theirs = null; save(); }} ontheirs={discard} />
   {:else}
-    <form class="entry" onsubmit={save} novalidate>
+    <form class="entry" class:arriving={swapped} onsubmit={save} novalidate>
       <SumField {info} currency={draft.currency} rate={draft.rate} value={draft.amount} converted={result.amount}
         amountError={result.amountError} rateError={result.rateError} autofocus={!before}
         onvalue={(amount) => (draft = { ...draft, amount })}
@@ -145,7 +157,9 @@
         {#if extra}<p class="centre">That is more than was owed, so {name(draft.to)} will owe {name(draft.from)} {formatMoney(extra, info.currency)}.</p>{/if}
         {#if party.offline}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>{/if}
         {#if problem}<p class="centre" role="alert">{problem}</p>{/if}
-        <button class="save" disabled={party.offline || !result.payment || !changed || busy}>{before ? 'Save changes' : 'Add payment'}</button>
+      </div>
+      <div class="dock" aria-live="polite">
+        <button class="save" disabled={party.offline || !result.payment || !changed || busy}>{missing || (before ? 'Save changes' : 'Add payment')}</button>
       </div>
     </form>
   {/if}

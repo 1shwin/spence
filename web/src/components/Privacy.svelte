@@ -14,9 +14,9 @@
 </details>
 
 <style>
-  details { font-size: 15px; }
+  details { font-size: 15px; border-top: 1px solid var(--line); }
   details[open] { display: grid; gap: 10px; }
-  summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+  summary { min-height: 54px; justify-content: space-between; font-size: 16px; font-weight: 600; }
   p + ul { margin: 0; }
   p { margin-bottom: 10px; }
   ul { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; }

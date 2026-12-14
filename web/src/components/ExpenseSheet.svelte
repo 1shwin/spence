@@ -1,6 +1,5 @@
 <script lang="ts">
   import { slide } from 'svelte/transition';
-  import { prefersReducedMotion } from 'svelte/motion';
   import { amountProblem, amountText, formatMoney, symbolOf } from '../lib/form/amount';
   import {
     blankItem, editDraft, evaluate, matchTotalToAmounts, removeItem, restForItem, itemsTotal, scaleAmountsToTotal, setAdjustment, setAmount,
@@ -8,6 +7,7 @@
     togglePayer, type Draft, type Issue, type Method, type SavedExpense,
   } from '../lib/form/draft';
   import { calculateDebts, convert, type Bill } from '../lib/money';
+  import { speed } from '../lib/motion';
   import { ApiError, failureText } from '../lib/party/api';
   import { differencesBetween, expenseFields, joinNames, sharesOf } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
@@ -18,6 +18,7 @@
   import DateAndNote from './DateAndNote.svelte';
   import Marble from './Marble.svelte';
   import MemberStrip from './MemberStrip.svelte';
+  import Segments from './Segments.svelte';
   import Sheet from './Sheet.svelte';
   import SumField from './SumField.svelte';
 
@@ -39,6 +40,8 @@
   // The form must not change if the party refreshes while it is open.
   // svelte-ignore state_referenced_locally
   const [initial, recovered] = [JSON.stringify(start), resumed];
+  // svelte-ignore state_referenced_locally
+  const swapped = instant;
   // svelte-ignore state_referenced_locally
   let draft = $state.raw(start);
   // svelte-ignore state_referenced_locally
@@ -83,10 +86,9 @@
     const shown = Math.round(exact * 100) / 100;
     return `${Math.abs(exact - shown) < 1e-9 ? '' : 'about '}${shown}%`;
   }
-  const moving = $derived({ duration: prefersReducedMotion.current ? 0 : 220 });
+  const moving = $derived({ duration: speed('normal') });
 
   const unassigned = $derived(result.issues.find((issue) => issue.code === 'unassigned'));
-  const unpaid = $derived(result.issues.find((issue) => issue.code === 'unpaid'));
   /** Everyone typed an amount, so only a person can decide which number is wrong. */
   const allTyped = $derived(draft.members.every((id) => draft.amounts[id]?.trim()));
   const scaled = $derived(scaling && unassigned ? scaleAmountsToTotal(draft) : null);
@@ -130,6 +132,23 @@
     return calculateDebts(others, party.settlements, info.currency, info.rounding)
       .filter((debt) => !old.has(`${debt.from},${debt.to}`) && paid.has([debt.from, debt.to].sort().join()))
       .map((debt) => `${debt.from === party.me ? 'you' : nameOf(debt.from)} will owe ${debt.to === party.me ? 'you' : nameOf(debt.to)} ${formatMoney(debt.amount, info.currency)}`);
+  });
+
+  /** What to do before this can be saved, shown on the button itself. */
+  const missing = $derived.by(() => {
+    if (result.expense) return '';
+    const find = <C extends Issue['code']>(code: C) => result.issues.find((issue): issue is Issue & { code: C } => issue.code === code);
+    const [left, owing] = [find('unassigned'), find('unpaid')];
+    if (find('bad-amount')) return 'Check the amounts';
+    if (find('no-amount')) return 'Enter an amount';
+    // Comes first, as it is the more useful of the two.
+    if (left && draft.method === 'itemised') return left.amount > 0 ? `${money(left.amount)} left to itemise` : `Items are ${money(-left.amount)} over`;
+    if (find('item-no-amount') || find('item-nobody')) return 'Finish the items';
+    if (find('no-rate')) return 'Enter an exchange rate';
+    if (find('nobody')) return 'Choose who shares it';
+    if (left) return left.amount > 0 ? `${money(left.amount)} left to assign` : `${money(-left.amount)} too much`;
+    if (owing) return owing.amount > 0 ? `${money(owing.amount)} still to be paid` : `${money(-owing.amount)} paid too much`;
+    return 'Check the amounts';
   });
 
   // Keep what was typed in case the app closes before it is saved.
@@ -218,14 +237,14 @@
   {@render error(badField(kind))}
 {/snippet}
 
-{#snippet kinds()}<KindSwitch kind="expense" onswitch={() => onswitch?.(unsaved ? draft : null)} />{/snippet}
+{#snippet kinds()}<KindSwitch kind="expense" arriving={swapped} onswitch={() => onswitch?.(unsaved ? draft : null)} />{/snippet}
 
 <Sheet title={before ? 'Edit expense' : 'New expense'} heading={onswitch && kinds} {unsaved} {instant} {tint} onclose={discard}>
   {#if theirs}
     <Conflict what="expense" differences={result.expense ? differencesBetween(describe(result.expense), describe(theirs)) : []}
       onmine={() => { before = theirs!; theirs = null; save(); }} ontheirs={discard} />
   {:else}
-    <form class="entry" onsubmit={save} novalidate>
+    <form class="entry" class:arriving={swapped} onsubmit={save} novalidate>
       <SumField {info} {currency} rate={draft.rate} value={draft.subtotal} {converted} autofocus={!before}
         placeholder={draft.method === 'itemised' ? amountText(itemsTotal(draft), currency) : '0'}
         amountError={errorIn('total')} rateError={errorIn('rate')}
@@ -259,20 +278,13 @@
             </div>
             {@render error(badField(`paid:${payer.member}`))}
           {/each}
-          {#if unpaid?.code === 'unpaid'}
-            <p class="centre" role="alert">{unpaid.amount > 0 ? `${money(unpaid.amount)} still to be paid by someone` : `${money(-unpaid.amount)} more than the total`}</p>
-          {/if}
         </div>
       {/if}
 
       <div class="heading">
         <span>Split{draft.method === 'itemised' ? '' : ` between ${party.isEveryone(draft.members) ? 'everyone' : draft.members.length || 'nobody'}${each}`}</span>
       </div>
-      <div class="methods" role="group" aria-label="How to split">
-        {#each methods as [method, label] (method)}
-          <button type="button" aria-pressed={draft.method === method} onclick={() => chooseMethod(method)}>{label}</button>
-        {/each}
-      </div>
+      <Segments options={methods} value={draft.method} label="How to split" onchoose={chooseMethod} />
 
       {#if draft.method !== 'itemised'}
         <MemberStrip members={people} me={party.me} label="Split between" selected={draft.members} multiple
@@ -301,17 +313,16 @@
             {#if draft.method === 'amounts'}{@render error(badField(`amount:${member.id}`))}{/if}
           {/each}
         </div>
-        {#if unassigned?.code === 'unassigned'}
-          <div class="mismatch" role="alert">
-            <p class="centre">{unassigned.amount > 0 ? `${money(unassigned.amount)} left to assign` : `${money(-unassigned.amount)} too much`}</p>
+        {#if unassigned?.code === 'unassigned' && allTyped}
+          <div class="mismatch">
             {#if scaled}
               <p class="centre">{draft.members.map((id) => `${nameOf(id)} ${symbol}${scaled.amounts[id]}`).join(', ')}</p>
-              <button type="button" class="outline" onclick={() => { draft = scaled; scaling = false; }}>Use these amounts</button>
+              <button type="button" class="chip" onclick={() => { draft = scaled; scaling = false; }}>Use these amounts</button>
               <button type="button" class="link" onclick={() => (scaling = false)}>Cancel</button>
-            {:else if allTyped}
-              <button type="button" class="outline" onclick={() => (draft = matchTotalToAmounts(draft))}>Make the amount {symbol}{sum}</button>
+            {:else}
+              <button type="button" class="chip" onclick={() => (draft = matchTotalToAmounts(draft))}>Make the amount {symbol}{sum}</button>
               {#if unassigned.amount > 0 || draft.subtotal !== '0'}
-                <button type="button" class="outline" onclick={() => (scaling = true)}>Adjust everyone in proportion</button>
+                <button type="button" class="chip" onclick={() => (scaling = true)}>Adjust everyone in proportion</button>
               {/if}
             {/if}
           </div>
@@ -334,12 +345,9 @@
               selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => (draft = toggleItemMember(draft, i, id))} />
           </div>
         {/each}
-        {#if unassigned?.code === 'unassigned'}
-          <p class="centre" role="alert">{unassigned.amount > 0 ? `${money(unassigned.amount)} left to itemise` : `Items are ${money(-unassigned.amount)} over the amount`}</p>
-        {/if}
-        <button type="button" class="outline" onclick={addItem}>Add item</button>
+        <button type="button" class="chip" onclick={addItem}>Add item</button>
         {#if unassigned && itemsTotal(draft)}
-          <button type="button" class="outline" onclick={() => (draft = setSubtotal(draft, ''))}>Make the amount {money(itemsTotal(draft))}</button>
+          <button type="button" class="chip" onclick={() => (draft = setSubtotal(draft, ''))}>Make the amount {money(itemsTotal(draft))}</button>
         {/if}
         {#if result.shares.size}
           <div transition:slide={moving}>
@@ -375,7 +383,9 @@
         {#if reversed.length}<p class="centre">Some of this was already paid, so {joinNames(reversed)}.</p>{/if}
         {#if party.offline}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>{/if}
         {#if problem}<p class="centre" role="alert">{problem}</p>{/if}
-        <button class="save" disabled={party.offline || !result.expense || busy || (before && !changed)}>{before ? 'Save changes' : 'Add expense'}</button>
+      </div>
+      <div class="dock" aria-live="polite">
+        <button class="save" disabled={party.offline || !result.expense || busy || (before && !changed)}>{missing || (before ? 'Save changes' : 'Add expense')}</button>
       </div>
     </form>
   {/if}
@@ -384,9 +394,6 @@
 <style>
   .title { height: 46px; border-bottom: 1.5px solid; font-size: 18px; text-align: center; }
   .quiet-text { color: var(--dim); font-size: 15px; }
-  .methods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1.5px solid; border-radius: 22px; overflow: hidden; }
-  .methods button { min-height: 42px; font-size: 15px; font-weight: 600; transition: background-color 0.2s, color 0.2s; }
-  .methods [aria-pressed='true'] { background: var(--ink); color: var(--bg); }
   .line { display: flex; align-items: center; gap: 12px; min-height: 52px; }
   .who { flex: 1; overflow-wrap: anywhere; }
   .line :global(.money) { width: 112px; flex: none; border-bottom: 1.5px solid; font-variant-numeric: tabular-nums; }
@@ -400,7 +407,6 @@
   .remove { margin-right: -12px; }
   .item { display: grid; gap: 8px; }
   .mismatch { display: grid; gap: 8px; }
-  .outline { min-height: 46px; padding: 0 16px; border: 1.5px solid; border-radius: 23px; font-weight: 600; }
   details { text-align: center; }
-  summary { min-height: 32px; cursor: pointer; color: var(--dim); }
+  summary { justify-content: center; min-height: 44px; color: var(--dim); }
 </style>

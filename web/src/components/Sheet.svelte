@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { fade } from 'svelte/transition';
+  import { fade, fly } from 'svelte/transition';
   import { cubicInOut } from 'svelte/easing';
-  import { prefersReducedMotion } from 'svelte/motion';
+  import { speed } from '../lib/motion';
+  import { panelOrigin } from '../lib/origin';
 
-  /** A full-screen panel that grows out of a point near the bottom or top. */
-  let { title, from = 'bottom', tint, instant = false, heading, unsaved = false, onclose, children }: {
+  /** A full-screen panel that grows out of the button that opened it. */
+  let { title, tint, instant = false, heading, unsaved = false, onclose, children }: {
     title: string;
-    from?: 'bottom' | 'top';
     /** Colour the panel starts as, so that it seems to be the button growing. */
     tint: string;
     /** Skips the animation, for when one panel replaces another. */
@@ -23,6 +23,8 @@
   // Read once: the parent's values may be gone while the panel is closing.
   // svelte-ignore state_referenced_locally
   const start = tint;
+  // svelte-ignore state_referenced_locally
+  const origin = panelOrigin(instant);
   let dialog: HTMLDialogElement;
   let asking = $state(false);
 
@@ -41,18 +43,16 @@
     }
   }
 
-  const duration = () => (instant || prefersReducedMotion.current ? 0 : 520);
+  const duration = () => (instant ? 0 : speed('panel'));
   const between = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
 
   /** A circle of colour grows from the button, then turns into the panel. */
   function reveal(_: Element) {
-    const x = 'calc(50% + min(50%, 240px)';
-    const centre = from === 'bottom' ? `${x} - 53px) calc(100% - 39px - env(safe-area-inset-bottom))` : `${x} - 60px) 40px`;
     return {
       duration: duration(),
       easing: cubicInOut,
       css: (t: number) =>
-        `clip-path: circle(${between(t, 0, 0.75) * 150}% at ${centre}); background-color: color-mix(in srgb, var(--bg) ${between(t, 0.55, 1) * 100}%, ${start})`,
+        `clip-path: circle(${between(t, 0, 0.75) * 150}% at ${origin.x}px ${origin.y}px); background-color: color-mix(in srgb, var(--bg) ${between(t, 0.55, 1) * 100}%, ${start})`,
     };
   }
 
@@ -77,8 +77,8 @@
     {@render children()}
   </div>
   {#if asking && unsaved}
-    <div class="scrim" transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}>
-      <div class="ask" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <div class="scrim" transition:fade={{ duration: speed('quick') }}>
+      <div class="ask" transition:fly={{ y: 320, opacity: 1, duration: speed('normal') }} role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text">
         <h2 id="ask-title">Close without saving?</h2>
         <p id="ask-text">What you entered will be lost.</p>
         <button class="keep" {@attach (button) => button.focus()} onclick={() => (asking = false)}>Keep editing</button>
@@ -92,19 +92,21 @@
   dialog {
     position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0;
     border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain;
+    scroll-padding: 20px 0 100px;
   }
   dialog::backdrop { background: none; }
   .inner {
+    background: inherit;
     max-width: 480px; min-height: 100%; margin: auto; display: flex; flex-direction: column; gap: 16px;
     padding: calc(16px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
   }
   .scrim { position: fixed; inset: 0; z-index: 2; display: grid; align-items: end; background: rgb(0 0 0 / 0.5); }
   .ask {
-    width: 100%; max-width: 480px; margin: auto auto 0; display: grid; gap: 10px; border-radius: 28px 28px 0 0; background: var(--raised);
+    width: 100%; max-width: 480px; margin: auto auto 0; display: grid; gap: 10px; border-radius: var(--sheet) var(--sheet) 0 0; background: var(--raised);
     padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
   }
-  .ask button { min-height: 54px; border-radius: 27px; font-weight: 700; }
+  .ask button { min-height: 54px; border-radius: var(--pill); font-weight: 700; }
   .keep { margin-top: 8px; background: var(--ink); color: var(--bg); }
   .discard { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
-  header { display: flex; justify-content: space-between; align-items: center; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 </style>

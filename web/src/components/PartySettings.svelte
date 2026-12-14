@@ -5,13 +5,13 @@
   import { failureText } from '../lib/party/api';
   import type { Entry } from '../lib/party/codec';
   import { currencies, currencyName } from '../lib/party/currencies';
+  import Fold from './Fold.svelte';
   import type { Party } from '../lib/party/party.svelte';
 
-  let { party, unsaved = $bindable(), onmessage, onleave }: {
+  let { party, unsaved = $bindable(), onmessage }: {
     party: Party;
     unsaved: boolean;
     onmessage: (text: string) => void;
-    onleave: () => void;
   } = $props();
 
   const roundings: [RoundingMode, string, string][] = [
@@ -23,7 +23,6 @@
 
   // svelte-ignore state_referenced_locally
   let name = $state(party.info.name);
-  let leaving = $state(false);
   /** Rates being typed, by currency. */
   let rates = $state<Record<string, string>>({});
   let adding = $state('');
@@ -33,7 +32,7 @@
     unsaved = name !== party.info.name || Object.entries(rates).some(([code, rate]) => rate && rate !== party.info.rates[code]);
   });
 
-  async function attempt(action: () => Promise<unknown>, done = 'Saved.') {
+  async function attempt(action: () => Promise<unknown>, done = 'Saved') {
     try {
       await action();
       onmessage(done);
@@ -66,8 +65,9 @@
   }
 </script>
 
+  <Fold title="Party name, rounding and currencies">
   <form onsubmit={(event) => { event.preventDefault(); name = name.trim(); attempt(() => party.saveSettings({ name })); }}>
-    <h2><label for="party-name">Party name</label></h2>
+    <h3><label for="party-name">Party name</label></h3>
     <div class="line">
       <input id="party-name" bind:value={name} maxlength="40" autocomplete="off" />
       {#if name.trim() && name.trim() !== party.info.name}<button class="chip">Save</button>{/if}
@@ -75,7 +75,7 @@
   </form>
 
   <section>
-    <h2>Rounding</h2>
+    <h3>Rounding</h3>
     {#each roundings as [mode, label, detail] (mode)}
       <label class="choice">
         <input type="radio" name="rounding" checked={party.info.rounding === mode}
@@ -87,7 +87,7 @@
   </section>
 
   <section>
-    <h2>Currencies</h2>
+    <h3>Currencies</h3>
     {#if party.hasEntries}
       <p>Everything is settled in {currencyName(party.info.currency.code)}. This cannot change once there are expenses.</p>
     {:else}
@@ -121,7 +121,7 @@
   </section>
 
   <section>
-    <h2>Keep this party for</h2>
+    <h3>Keep this party for</h3>
     <div class="line">
       <select aria-label="Keep this party for" value={party.retentionDays}
         onchange={(event) => attempt(() => party.saveSettings({}, Number(event.currentTarget.value)))}>
@@ -133,29 +133,20 @@
     <p class="soft">After that, everything in it is erased for good.</p>
   </section>
 
+  </Fold>
+
   {#if party.deleted.length}
-    <section>
-      <h2>Recently deleted</h2>
+    <Fold title="Recently deleted">
       {#each party.deleted.map(describe) as { id, text } (id)}
-        <div class="line"><span>{text}</span><button class="chip" onclick={() => attempt(() => party.setDeleted(id, false), 'Restored.')}>Restore</button></div>
+        <div class="line"><span>{text}</span><button class="chip" onclick={() => attempt(() => party.setDeleted(id, false), 'Restored')}>Restore</button></div>
       {/each}
       <p class="soft">These are erased 30 days after they were deleted.</p>
-    </section>
+    </Fold>
   {/if}
-
-  <section>
-    <h2>This device</h2>
-    {#if leaving}
-      <p>This signs you out here and removes the link from this device. Keep a copy if you want to come back.</p>
-      <button class="chip" onclick={() => attempt(async () => { await party.leaveDevice(); onleave(); }, '')}>Yes, forget it</button>
-    {:else}
-      <button class="chip" onclick={() => (leaving = true)}>Forget this party</button>
-    {/if}
-  </section>
 
 <style>
   section { display: grid; gap: 8px; }
-  h2 { margin-top: 16px; }
+  h3 { margin: 10px 0 0; font-size: 16px; }
   .line { display: flex; align-items: center; gap: 12px; min-height: 50px; }
   .line > span, .line > label { flex: 1; overflow-wrap: anywhere; }
   input:not([type='radio']), select { min-height: 44px; border: 0; border-bottom: 1.5px solid; border-radius: 0; background: none; }
@@ -166,5 +157,4 @@
   .choice { display: flex; gap: 14px; padding: 8px 0; cursor: pointer; }
   .choice input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--ink); }
   .soft { color: var(--dim); font-size: 15px; }
-  section > .chip { justify-self: start; }
 </style>

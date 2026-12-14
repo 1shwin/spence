@@ -26,7 +26,7 @@ test('the log shows who changed what, and an earlier version can be restored', a
   // The same log, from the server.
   await page.reload();
   await openManage(page);
-  await page.getByRole('button', { name: 'See who changed what' }).click();
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await expect(page.getByText('Ben joined')).toBeVisible();
   await expect(page.getByRole('button', { name: /changed Dinner/ })).toHaveCount(2);
 });

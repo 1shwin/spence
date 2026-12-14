@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { addExpense, createParty, join, openManage } from './helpers';
+import { addExpense, createParty, join, openManage, unfold } from './helpers';
 
 test('an exported party can be imported as a new one', async ({ page, browser }) => {
   const link = await createParty(page);
@@ -12,6 +12,7 @@ test('an exported party can be imported as a new one', async ({ page, browser })
   await addExpense(page, 'Taxi', '300');
 
   await openManage(page);
+  await unfold(page, 'Export');
   await page.getByRole('button', { name: 'Export this party' }).click();
   await expect(page.getByText('not encrypted')).toBeVisible();
   const downloading = page.waitForEvent('download');
@@ -47,5 +48,5 @@ test('a party that is close to being deleted says so', async ({ page }) => {
   await page.getByRole('button', { name: 'Goa weekend' }).click();
   await expect(page.getByText('It is now kept for another 90 days.')).toBeVisible();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Export this party' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save file' })).toBeVisible();
 });

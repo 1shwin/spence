@@ -10,6 +10,13 @@
   --bad: light-dark(#b3261e, #ff9d94);
   --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
   --out: cubic-bezier(0.2, 0, 0, 1);
+  /* The only speeds, also in lib/motion.ts. */
+  --quick: 0.15s;
+  --normal: 0.24s;
+  /* Corners: buttons, boxes and panels. */
+  --pill: 999px;
+  --box: 16px;
+  --sheet: 28px;
 }
 * { box-sizing: border-box; min-width: 0; }
 html, body, #app { height: 100%; }
@@ -37,34 +44,58 @@ button:disabled { cursor: default; opacity: 0.4; }
   padding: calc(28px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));
 }
 .primary, .save {
-  min-height: 54px; border-radius: 27px; padding: 0 24px; background: var(--ink); color: var(--bg);
-  font-weight: 700; transition: scale 0.3s var(--spring);
+  min-height: 54px; border-radius: var(--pill); padding: 0 24px; background: var(--ink); color: var(--bg);
+  font-weight: 700; transition: scale var(--normal) var(--spring), background-color var(--quick), color var(--quick);
 }
+/* Says what is missing, so it has to be readable. */
+.save:disabled { opacity: 1; background: var(--fill); color: var(--dim); }
 .primary:active:not(:disabled), .save:active:not(:disabled) { scale: 0.96; }
-.quiet { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fill); font-weight: 600; }
 .link { min-height: 44px; font-weight: 600; }
 .field { display: grid; gap: 6px; font-weight: 600; }
 .field input, .field select, .field textarea {
-  width: 100%; min-height: 50px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px;
+  width: 100%; min-height: 50px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: var(--box);
   background: var(--bg); font-weight: 400;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* A small button that stands out on any background. */
+/* Every button except the main one. */
 .chip {
-  min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-size: 15px; font-weight: 600;
-  background: var(--fill); transition: scale 0.3s var(--spring);
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--pill); font-size: 15px; font-weight: 600;
+  background: var(--fill); transition: scale var(--normal) var(--spring);
 }
+/* Only for what cannot be undone. */
+.chip.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 button.chip:active:not(:disabled) { scale: 0.95; }
 .centre { text-align: center; }
 
+/* On everything that expands. Turns over when its button, or a details element, is open. */
+.chevron, summary::after {
+  content: ''; box-sizing: border-box; flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--dim); border-width: 0 2px 2px 0;
+  rotate: 45deg; transition: rotate var(--normal) var(--out), margin var(--normal);
+}
+[aria-expanded='true'] > .chevron, details[open] > summary::after { rotate: 225deg; margin-top: 4px; }
+summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+
+/* A page or view coming in. */
+@keyframes arrive { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
+.arrive { animation: arrive var(--normal) var(--out) backwards; }
+
 /* The expense and payment forms, which should look the same. */
-.entry { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+/* The colour is inherited all the way down, so that it follows the panel as it opens. */
+.entry { background: inherit; flex: 1; display: flex; flex-direction: column; gap: 12px; }
 .entry :where(input:not(.chip), textarea, select) { border: 0; border-radius: 0; background: none; }
 ::placeholder { color: var(--dim); opacity: 1; }
 option { background: var(--bg); color: var(--ink); }
 .entry .heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; margin-bottom: -4px; font-weight: 600; }
 .entry .heading .chip { flex: none; }
 .entry .end { margin-top: auto; padding-top: 8px; display: grid; gap: 8px; }
+/* Keeps the save button in reach however long the form is. */
+.entry .dock {
+  position: sticky; bottom: 0; z-index: 1; display: grid; margin: 0 -20px calc(-20px - env(safe-area-inset-bottom));
+  padding: 8px 20px calc(20px + env(safe-area-inset-bottom)); background: inherit;
+}
+/* What differs between the two forms comes in; what they share stays still. */
+.entry.arriving > :nth-child(n + 2):not(.dock) { animation: arrive var(--normal) var(--out) backwards; --from-y: 12px; }

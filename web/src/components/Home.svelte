@@ -52,7 +52,7 @@
 
 <svelte:head><title>Spence</title></svelte:head>
 
-<main class="page">
+<main class="page arrive">
   <h1>Spence</h1>
   {#if creating}
     <p class="dim">Split expenses with a group. No account needed, just a link.</p>
@@ -99,13 +99,14 @@
 </main>
 
 <style>
+  main { --from-y: 12px; }
   form, nav { display: grid; gap: 18px; }
   nav { gap: 8px; }
   small { display: block; color: var(--dim); font-size: 14px; font-weight: 400; }
   .note { font-size: 15px; }
   .open { margin-top: 20px; gap: 12px; }
   nav button {
-    min-height: 60px; padding: 12px 18px; border-radius: 18px; background: var(--fill);
+    min-height: 60px; padding: 12px 18px; border-radius: var(--box); background: var(--fill);
     font-size: 18px; font-weight: 600; text-align: left; overflow-wrap: anywhere;
   }
 </style>

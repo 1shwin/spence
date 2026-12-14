@@ -1,16 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { addExpense, createParty, join, openManage } from './helpers';
+import { addExpense, createParty, join, openManage, unfold } from './helpers';
 
 test('a device can be signed out from another one', async ({ page, browser }) => {
   const ben = await join(browser, await createParty(page), 'Ben');
   await page.reload();
   await openManage(page);
+  await expect(page.getByText('this device', { exact: true })).toBeHidden();
+  await unfold(page, 'Devices');
   await expect(page.getByText('this device', { exact: true })).toBeVisible();
-  await page.getByRole('heading', { name: 'Devices' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/manage.png' });
   await page.getByRole('button', { name: 'Sign out a device of Ben' }).click();
   await page.getByRole('button', { name: 'Yes, sign out' }).click();
-  await expect(page.getByText('Signed out.')).toBeVisible();
+  await expect(page.getByText('Signed out', { exact: true })).toBeVisible();
   await ben.reload();
   await expect(ben.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
 });
@@ -42,6 +43,7 @@ test('a debt that rounds to nothing can be cleared', async ({ page, browser }) =
   await join(browser, await createParty(page), 'Ben');
   await page.reload();
   await openManage(page);
+  await unfold(page, 'Party name, rounding and currencies');
   await page.getByLabel('Round payments').check();
   await page.getByRole('button', { name: 'Close' }).click();
   await addExpense(page, 'Toffee', '0.60');
@@ -52,4 +54,83 @@ test('a debt that rounds to nothing can be cleared', async ({ page, browser }) =
   await expect(page.getByText('Nobody owes anybody anything.')).toBeVisible();
   await page.getByRole('button', { name: 'History' }).click();
   await expect(page.getByRole('button', { name: 'Ben and you, small debt cleared' })).toBeVisible();
+});
+
+test('someone who joined with the wrong name can change it', async ({ page, browser }) => {
+  const link = await createParty(page);
+  const ben = await join(browser, link, 'Ben');
+  await openManage(ben);
+  await unfold(ben, 'Devices');
+  await ben.getByRole('button', { name: 'Change person' }).click();
+  await ben.getByRole('button', { name: 'Cancel' }).click();
+  await openManage(ben);
+  await expect(ben.getByText('Ben (you)')).toBeVisible();
+  await unfold(ben, 'Devices');
+  await ben.getByRole('button', { name: 'Change person' }).click();
+  await ben.getByRole('button', { name: 'Anna' }).click();
+  await openManage(ben);
+  await expect(ben.getByText('Anna (you)')).toBeVisible();
+  // The device moved, rather than leaving one behind.
+  await unfold(ben, 'Devices');
+  await expect(ben.getByText('this device', { exact: true })).toBeVisible();
+  await expect(ben.getByRole('button', { name: /^Sign out a device/ })).toHaveCount(1);
+});
+
+test('the save button says what is missing', async ({ page, browser }) => {
+  await join(browser, await createParty(page), 'Ben');
+  await page.reload();
+  await page.getByRole('button', { name: 'Add expense or payment' }).click();
+  await expect(page.getByRole('button', { name: 'Enter an amount' })).toBeDisabled();
+  await page.getByLabel('Amount', { exact: true }).fill('600');
+  await expect(page.getByRole('button', { name: 'Add expense', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Amounts', exact: true }).click();
+  await page.getByLabel('Amount for You').fill('100');
+  await page.getByLabel('Amount for Ben').fill('100');
+  await expect(page.getByRole('button', { name: '₹400 left to assign' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Payment', exact: true }).click();
+  await page.getByLabel('Amount', { exact: true }).fill('5');
+  await expect(page.getByRole('button', { name: 'Choose who was paid' })).toBeDisabled();
+});
+
+test('removing someone can be undone', async ({ page, browser }) => {
+  await join(browser, await createParty(page), 'Ben');
+  await page.reload();
+  await openManage(page);
+  await page.getByRole('button', { name: 'Edit Ben' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('Ben removed')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Ben' })).toBeVisible();
+});
+
+test('settling up explains a debt that others partly cover', async ({ page, browser }) => {
+  const link = await createParty(page);
+  const ben = await join(browser, link, 'Ben');
+  const cleo = await join(browser, link, 'Cleo');
+  // Ben owes Anna 200 but is owed 100 by Cleo, who can pay Anna instead.
+  await page.reload();
+  await addExpense(page, 'Villa', '900');
+  await ben.reload();
+  await addExpense(ben, 'Taxi', '300');
+  await cleo.close();
+  await page.reload();
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  await page.getByRole('button', { name: /Ben pays you/ }).click();
+  await expect(page.getByText('The other ₹100 that Ben owes you is covered by what Cleo pays.')).toBeVisible();
+});
+
+test('filters can be seen and cleared', async ({ page, browser }) => {
+  await join(browser, await createParty(page), 'Ben');
+  await page.reload();
+  await addExpense(page, 'Late payment fee', '100');
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  await page.getByRole('button', { name: 'Mark as paid: Ben to you' }).click();
+  await page.getByRole('button', { name: 'See past payments' }).click();
+  await expect(page.getByRole('button', { name: 'Ben paid you' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Late payment fee' })).toBeHidden();
+  await page.getByRole('button', { name: 'Show everything, not only payments' }).click();
+  await expect(page.getByRole('button', { name: 'Late payment fee' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show Ben' }).click();
+  await page.getByRole('button', { name: 'Stop showing only Ben' }).click();
+  await expect(page.getByText('You are settled')).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addExpense, createParty, openManage } from './helpers';
+import { addExpense, createParty, openManage, unfold } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await createParty(page);
@@ -44,6 +44,7 @@ test('losing the connection while typing keeps the form', async ({ page, context
 
 test('forgetting a party leaves nothing on the device', async ({ page }) => {
   await openManage(page);
+  await unfold(page, 'Devices');
   await page.getByRole('button', { name: 'Forget this party' }).click();
   await page.getByRole('button', { name: 'Yes, forget it' }).click();
   await expect(page.getByRole('heading', { name: 'Spence' })).toBeVisible();

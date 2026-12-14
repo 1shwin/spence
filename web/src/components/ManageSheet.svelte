@@ -1,18 +1,30 @@
 <script lang="ts">
   import { encode } from 'uqr';
+  import { slide } from 'svelte/transition';
+  import { speed } from '../lib/motion';
   import { failureText } from '../lib/party/api';
   import { partyPath } from '../lib/party/device';
   import { fileName, saveFile } from '../lib/party/file';
   import { today, type Member, type Party } from '../lib/party/party.svelte';
   import { share } from '../lib/party/share';
   import Devices from './Devices.svelte';
+  import Fold from './Fold.svelte';
   import Marble from './Marble.svelte';
   import PartySettings from './PartySettings.svelte';
   import Privacy from './Privacy.svelte';
   import Sheet from './Sheet.svelte';
+  import Toast, { type Message } from './Toast.svelte';
 
-  let { party, tint, onclose, onleave, onactivity }: {
-    party: Party; tint: string; onclose: () => void; onleave: () => void; onactivity: () => void;
+  let { party, tint, exporting: exportFirst = false, onclose, onleave, onactivity, onswitch }: {
+    party: Party;
+    tint: string;
+    /** Opens at the export. */
+    exporting?: boolean | undefined;
+    onclose: () => void;
+    onleave: () => void;
+    onactivity: () => void;
+    /** Chooses again who this device belongs to. */
+    onswitch: () => void;
   } = $props();
 
   const link = $derived(location.origin + partyPath(party));
@@ -21,13 +33,14 @@
     qr.data.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : []))).join(''),
   );
   let name = $state('');
-  let message = $state('');
+  let message = $state.raw<Message | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  function say(text: string) {
+  function say(text: string, undo?: () => unknown) {
     clearTimeout(timer);
-    message = text;
-    timer = setTimeout(() => (message = ''), 5000);
+    message = text ? { text, ...(undo && { action: 'Undo', run: undo }) } : null;
+    timer = setTimeout(() => (message = null), undo ? 10_000 : 5_000);
   }
+  const moving = $derived({ duration: speed('normal') });
   let settingsUnsaved = $state(false);
   /** The person being renamed or removed. */
   let editing = $state('');
@@ -40,7 +53,7 @@
 
   async function invite() {
     const result = await share({ title: party.info.name, url: link });
-    say(result === 'copied' ? 'Link copied.' : result === 'failed' ? 'Copy the link below instead.' : '');
+    say(result === 'copied' ? 'Link copied' : result === 'failed' ? 'Copy the link below instead.' : '');
   }
 
   let resetting = $state(false);
@@ -49,7 +62,9 @@
     resetting = false;
   }, 'Link reset. Share the new one.');
 
-  let exporting = $state(false);
+  let leaving = $state(false);
+  // svelte-ignore state_referenced_locally
+  let exporting = $state(exportFirst);
   async function exportFile() {
     if (await saveFile(fileName(party.info.name, today()), party.toFile())) exporting = false;
   }
@@ -68,14 +83,14 @@
     }
   }
 
-  async function attempt(action: () => Promise<unknown>, done: string) {
+  async function attempt(action: () => Promise<unknown>, done: string, undo?: () => unknown) {
     if (busy) return;
     busy = true;
     try {
       const result = await action();
       if (result !== false) {
         editing = '';
-        say(done);
+        say(done, undo);
       }
     } catch (error) {
       say(failureText(error));
@@ -88,29 +103,32 @@
     event.preventDefault();
     const text = newName.trim();
     if (!text || text === member.name) editing = '';
-    else attempt(() => party.saveMember(member, { name: text }), 'Saved.');
+    else attempt(() => party.saveMember(member, { name: text }), 'Saved');
   }
+
+  const bringBack = (id: string) =>
+    attempt(() => party.saveMember(party.member(id), { removed: false }), `${party.member(id).name} is back`);
 
   const remove = ({ id, name }: Member) => attempt(async () => {
     const removed = await party.removeMember(id);
     if (!removed) say(`${name} has debts to settle first.`);
     return removed;
-  }, `${name} removed.`);
+  }, `${name} removed`, () => bringBack(id));
 </script>
 
-<Sheet title="Manage party" from="top" {tint} {unsaved} {onclose}>
+<Sheet title="Manage party" {tint} {unsaved} {onclose}>
   {#if party.offline}<p>No connection, so nothing can be changed.</p>{/if}
   <fieldset disabled={party.offline}>
-  <h2>People</h2>
+  <h3>People</h3>
   <ul>
     {#each party.members as member (member.id)}
-      <li>
+      <li transition:slide={moving}>
         <Marble name={member.name} colour={member.colour} size={36} />
         {#if editing === member.id}
           <form onsubmit={(event) => rename(event, member)}>
             <input bind:value={newName} maxlength="30" aria-label="New name for {member.name}" autocomplete="off" {@attach (input) => input.focus()} />
             <button class="chip">Save</button>
-            {#if member.id !== party.me}<button type="button" class="chip bad" disabled={busy} onclick={() => remove(member)}>Remove</button>{/if}
+            {#if member.id !== party.me}<button type="button" class="chip" disabled={busy} onclick={() => remove(member)}>Remove</button>{/if}
           </form>
         {:else}
           <span>{member.name}{member.id === party.me ? ' (you)' : ''}</span>
@@ -125,13 +143,13 @@
   </form>
   {#if taken}<p>That name is already here.</p>{/if}
   {#if party.removed.length}
-    <section>
-      <h3>Removed</h3>
+    <section transition:slide={moving}>
+      <h3 class="dim">Removed</h3>
       <ul>
         {#each party.removed as member (member.id)}
           <li>
             <Marble name={member.name} colour={member.colour} /><span class="dim">{member.name}</span>
-            <button class="chip" disabled={busy} aria-label="Add back {member.name}" onclick={() => attempt(() => party.saveMember(member, { removed: false }), `${member.name} is back.`)}>Add back</button>
+            <button class="chip" disabled={busy} aria-label="Add back {member.name}" onclick={() => bringBack(member.id)}>Add back</button>
           </li>
         {/each}
       </ul>
@@ -140,44 +158,63 @@
   {/if}
   </fieldset>
   <section>
-    <h2>Invite</h2>
+    <h3>Invite</h3>
     <p>Anyone with this link can see and change everything in the party. It is also the only key, so keep a copy: if everyone loses it, the party cannot be recovered.</p>
     <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} /></svg>
     <button class="save" onclick={invite}>Share link</button>
     <input class="url" readonly value={link} aria-label="Party link" onfocus={(e) => e.currentTarget.select()} />
-    {#if resetting}
-      <p>The old link stops working and every other device is signed out. Everyone will need the new link from you.</p>
+  </section>
+
+  <div>
+    <button class="onward" onclick={onactivity}>Activity<i></i></button>
+    <fieldset disabled={party.offline}>
+      <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} />
+    </fieldset>
+    <Fold title="Devices">
+      <fieldset disabled={party.offline}><Devices {party} onmessage={say} /></fieldset>
+      <p>You are {party.member(party.me).name} on this device.</p>
       <div class="choices">
-        <button class="chip bad" disabled={busy} onclick={reset}>{busy ? 'Resetting…' : 'Reset link'}</button>
-        <button class="chip" disabled={busy} onclick={() => (resetting = false)}>Cancel</button>
+        <button class="chip" disabled={party.offline || unsaved} onclick={onswitch}>Change person</button>
+        {#if !leaving}<button class="chip" disabled={party.offline} onclick={() => (leaving = true)}>Forget this party</button>{/if}
       </div>
-    {:else}
-      <button class="chip" disabled={party.offline} onclick={() => (resetting = true)}>Reset link</button>
-    {/if}
-  </section>
-  <section>
-    <h2>Activity</h2>
-    <button class="chip" onclick={onactivity}>See who changed what</button>
-  </section>
-  <fieldset disabled={party.offline}>
-    <Devices {party} onmessage={say} />
-    <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />
-  </fieldset>
-  <section>
-    <h2>Export</h2>
-    {#if exporting}
-      <p>The file is <b>not encrypted</b>. Anyone who gets it can read everything in this party. Deleted entries and the activity log are left out.</p>
-      <div class="choices">
-        <button class="chip" onclick={exportFile}>Save file</button>
-        <button class="chip" onclick={() => (exporting = false)}>Cancel</button>
-      </div>
-    {:else}
-      <button class="chip" onclick={() => (exporting = true)}>Export this party</button>
-      <p class="dim">A copy you can read, or import as a new party.</p>
-    {/if}
-  </section>
-  <Privacy />
-  <p class="status" role="status">{message}</p>
+      {#if leaving}
+        <div class="confirm" transition:slide={moving}>
+          <p>This signs you out here and removes the link from this device. Keep a copy if you want to come back.</p>
+          <div class="choices">
+            <button class="chip bad" disabled={busy || party.offline} onclick={() => attempt(async () => { await party.leaveDevice(); onleave(); }, '')}>Yes, forget it</button>
+            <button class="chip" onclick={() => (leaving = false)}>Cancel</button>
+          </div>
+        </div>
+      {/if}
+    </Fold>
+    <Fold title="Reset link">
+      <p>Use this if the link reached someone it should not have. The old link stops working and every other device is signed out. Everyone will need the new link from you.</p>
+      {#if resetting}
+        <div class="choices">
+          <button class="chip bad" disabled={busy} onclick={reset}>{busy ? 'Resetting…' : 'Yes, reset it'}</button>
+          <button class="chip" disabled={busy} onclick={() => (resetting = false)}>Cancel</button>
+        </div>
+      {:else}
+        <div class="choices"><button class="chip" disabled={party.offline} onclick={() => (resetting = true)}>Reset the link</button></div>
+      {/if}
+    </Fold>
+    <div class="edge" {@attach (element) => { if (exportFirst) element.scrollIntoView({ block: 'center' }); }}>
+      <Fold title="Export" open={exportFirst}>
+        {#if exporting}
+          <p>The file is <b>not encrypted</b>. Anyone who gets it can read everything in this party. Deleted entries and the activity log are left out.</p>
+          <div class="choices">
+            <button class="chip" onclick={exportFile}>Save file</button>
+            <button class="chip" onclick={() => (exporting = false)}>Cancel</button>
+          </div>
+        {:else}
+          <p>A copy you can read, or import as a new party.</p>
+          <div class="choices"><button class="chip" onclick={() => (exporting = true)}>Export this party</button></div>
+        {/if}
+      </Fold>
+    </div>
+    <Privacy />
+  </div>
+  <div class="toasts"><Toast {message} onact={() => { const run = message?.run; message = null; run?.(); }} /></div>
 </Sheet>
 
 <style>
@@ -189,15 +226,15 @@
   form { display: flex; gap: 8px; border-bottom: 1.5px solid; }
   input { flex: 1; min-height: 48px; border: 0; background: none; }
   form .chip { margin-bottom: 4px; }
-  h3 { margin: 0; font-size: 16px; }
-  .status:not(:empty) {
-    position: sticky; bottom: 20px; z-index: 1; align-self: center; padding: 12px 20px; border-radius: 24px;
-    background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 500;
-  }
+  h3 { margin: 0; font-size: 18px; }
+  .onward { width: 100%; min-height: 54px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+  /* Points to another panel, where a chevron opens in place. */
+  .onward i { width: 8px; height: 8px; margin-right: 6px; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: -45deg; }
+  .confirm { display: grid; gap: 14px; }
+  .toasts { position: sticky; bottom: 20px; z-index: 1; margin-top: auto; pointer-events: none; }
   section { display: grid; gap: 14px; margin-top: 12px; }
-  svg { width: min(220px, 70%); margin: auto; border-radius: 16px; background: #fff; }
+  svg { width: min(220px, 70%); margin: auto; border-radius: var(--box); background: #fff; }
   path { fill: #17151a; }
   .choices { display: flex; gap: 8px; }
-  section > .chip { justify-self: start; }
   .url { width: 100%; }
 </style>

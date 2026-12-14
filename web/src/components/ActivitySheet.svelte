@@ -1,13 +1,16 @@
 <script lang="ts">
   import { slide } from 'svelte/transition';
-  import { prefersReducedMotion } from 'svelte/motion';
+  import { speed } from '../lib/motion';
+  import { formatMoney } from '../lib/form/amount';
   import { editPayment } from '../lib/form/payment';
+  import { calculateBill } from '../lib/money';
   import { failureText } from '../lib/party/api';
   import type { Activity, Entry, Settings } from '../lib/party/codec';
-  import { dayName, differencesBetween, expenseFields, paymentFields } from '../lib/party/describe';
+  import { dayName, differencesBetween, expenseFields, paidText, paymentFields } from '../lib/party/describe';
   import type { Party } from '../lib/party/party.svelte';
   import Marble from './Marble.svelte';
   import Sheet from './Sheet.svelte';
+  import Toast, { type Message } from './Toast.svelte';
 
   let { party, record, tint, onclose }: {
     party: Party;
@@ -20,12 +23,18 @@
   let open = $state('');
   let limit = $state(50);
   let busy = $state(false);
-  let message = $state('');
+  let message = $state.raw<Message | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function say(next: Message) {
+    clearTimeout(timer);
+    message = next;
+    timer = setTimeout(() => (message = null), next.run ? 10_000 : 5_000);
+  }
 
   const activity = $derived(
     record ? party.activity.filter(({ action }) => 'record' in action && action.record === record) : party.activity,
   );
-  const moving = $derived({ duration: prefersReducedMotion.current ? 0 : 220 });
+  const moving = $derived({ duration: speed('normal') });
   const name = (id: string, start = false) => (id === party.me ? (start ? 'You' : 'you') : party.member(id).name);
   const nameOf = (id: string) => name(id, true);
 
@@ -75,6 +84,14 @@
     }
   }
 
+  /** How much an expense or payment is for, after this change. */
+  function amountOf(change: Activity): string {
+    const entry = after(change);
+    if (!entry) return '';
+    if (entry.type === 'expense') return `, ${formatMoney(calculateBill(entry.expense).total, entry.expense.currency)}`;
+    return entry.settlement.payment?.amountPaid ? `, ${paidText(entry.settlement, party.info.currency)}` : '';
+  }
+
   function changes(change: Activity): string[][] {
     const { action } = change;
     if (action.type === 'settings') return differencesBetween(settingFields(action.before), settingFields(action.after));
@@ -91,20 +108,23 @@
   async function restore(id: string, entry: Entry) {
     if (busy) return;
     busy = true;
+    const current = party.entry(id);
     try {
       await party.restoreVersion(id, entry);
-      message = 'Earlier version restored.';
+      say({
+        text: 'Earlier version restored',
+        ...(current && !current.deleted && { action: 'Undo', run: () => restore(id, current.entry) }),
+      });
       open = '';
     } catch (error) {
-      message = failureText(error);
+      say({ text: failureText(error) });
     } finally {
       busy = false;
     }
   }
 </script>
 
-<Sheet title="Activity" from="top" {tint} {onclose}>
-  {#if message}<p role="status"><b>{message}</b></p>{/if}
+<Sheet title="Activity" {tint} {onclose}>
   <div>
     {#each activity.slice(0, limit) as change, i (change.id)}
       {@const day = dateOf(change.at)}
@@ -115,8 +135,8 @@
         aria-expanded={details.length ? open === change.id : undefined}
         onclick={details.length ? () => (open = open === change.id ? '' : change.id) : undefined}>
         <Marble name={party.member(change.by).name} colour={party.member(change.by).colour} />
-        <span>{text(change)}<small>{time(change.at)}</small></span>
-        {#if details.length}<i class="chevron" class:open={open === change.id}></i>{/if}
+        <span>{text(change)}<small>{time(change.at)}{amountOf(change)}</small></span>
+        {#if details.length}<i class="chevron"></i>{/if}
       </svelte:element>
       {#if open === change.id}
         <div class="details" transition:slide={moving}>
@@ -134,6 +154,7 @@
     {/each}
   </div>
   {#if activity.length > limit}<button class="chip" onclick={() => (limit += 100)}>Show older</button>{/if}
+  <div class="toasts"><Toast {message} onact={() => { const run = message?.run; message = null; run?.(); }} /></div>
 </Sheet>
 
 <style>
@@ -144,8 +165,7 @@
   }
   .row > span { flex: 1; line-height: 1.35; }
   small { display: block; color: var(--dim); font-size: 14px; }
-  .chevron { width: 8px; height: 8px; margin: 0 6px; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate 0.2s; }
-  .chevron.open { rotate: -135deg; }
+  .toasts { position: sticky; bottom: 20px; margin-top: auto; }
   .details { display: grid; gap: 10px; padding: 4px 0 16px 40px; font-size: 15px; justify-items: start; }
   .details p { display: grid; overflow-wrap: anywhere; }
 </style>
