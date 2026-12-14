@@ -66,6 +66,30 @@ export function forgetParty(id: string): void {
   saveUnfinished(id, 'expense');
   saveUnfinished(id, 'payment');
   savePendingReset(id, null);
+  try {
+    localStorage.removeItem(lookKey(id));
+  } catch {
+    // Then nothing was stored either.
+  }
+}
+
+const lookKey = (party: string) => `spence.look.${party}`;
+
+/** When the newest change was made that this device has shown, or null if it never opened the party. */
+export function lastLook(party: string): number | null {
+  try {
+    return Number(localStorage.getItem(lookKey(party))) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberLook(party: string, at: number): void {
+  try {
+    localStorage.setItem(lookKey(party), String(at));
+  } catch {
+    // Changes are then not marked as new.
+  }
 }
 
 const GRAPH = 'spence.graph';

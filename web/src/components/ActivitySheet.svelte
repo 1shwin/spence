@@ -7,7 +7,7 @@
   import { failureText } from '../lib/party/api';
   import type { Activity, Entry, Settings } from '../lib/party/codec';
   import { dayName, differencesBetween, expenseFields, paidText, paymentFields } from '../lib/party/describe';
-  import type { Party } from '../lib/party/party.svelte';
+  import { dayOf, type Party } from '../lib/party/party.svelte';
   import Marble from './Marble.svelte';
   import Sheet from './Sheet.svelte';
   import Toast, { type Message } from './Toast.svelte';
@@ -79,6 +79,7 @@
       case 'member-remove': return `${who} removed ${name(action.member)}`;
       case 'member-return': return `${who} added ${name(action.member)} back`;
       case 'member-rename': return `${who} renamed ${action.before} to ${action.after}`;
+      case 'member-pay': return `${who} changed how to pay ${action.member !== change.by ? name(action.member) : change.by === party.me ? 'you' : 'them'}`;
       case 'settings': return `${who} changed the settings`;
       case 'reset': return `${who} reset the link`;
     }
@@ -95,15 +96,12 @@
   function changes(change: Activity): string[][] {
     const { action } = change;
     if (action.type === 'settings') return differencesBetween(settingFields(action.before), settingFields(action.after));
+    if (action.type === 'member-pay') return [['How to pay', action.before || 'None', action.after || 'None']];
     const now = after(change);
     return 'record' in action && action.before && now ? differencesBetween(fields(action.before), fields(now)) : [];
   }
 
   const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const dateOf = (at: number) => {
-    const day = new Date(at);
-    return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
-  };
 
   async function restore(id: string, entry: Entry) {
     if (busy) return;
@@ -127,10 +125,10 @@
 <Sheet title="Activity" {tint} {onclose}>
   <div>
     {#each activity.slice(0, limit) as change, i (change.id)}
-      {@const day = dateOf(change.at)}
+      {@const day = dayOf(change.at)}
       {@const details = changes(change)}
       {@const action = change.action}
-      {#if day !== (i ? dateOf(activity[i - 1]!.at) : '')}<h3>{dayName(day)}</h3>{/if}
+      {#if day !== (i ? dayOf(activity[i - 1]!.at) : '')}<h3>{dayName(day)}</h3>{/if}
       <svelte:element this={details.length ? 'button' : 'div'} class="row" role={details.length ? 'button' : undefined}
         aria-expanded={details.length ? open === change.id : undefined}
         onclick={details.length ? () => (open = open === change.id ? '' : change.id) : undefined}>

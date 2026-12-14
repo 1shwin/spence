@@ -230,3 +230,43 @@ test('swapping who pays whom is labelled, and recorded', async ({ page }) => {
   await page.getByRole('button', { name: 'Mark as paid: Ben to Cleo' }).click();
   await expect(page.getByText('Nobody owes anybody anything.')).toBeVisible();
 });
+
+test('what others changed is marked, until the next visit', async ({ page, browser }) => {
+  const ben = await join(browser, await createParty(page), 'Ben');
+  await page.reload();
+  await addExpense(page, 'Lunch', '100');
+  await page.goto('/');
+  await ben.reload();
+  await addExpense(ben, 'Dinner', '900');
+
+  await page.getByRole('button', { name: /^Goa weekend/ }).click();
+  await expect(page.getByRole('button', { name: /^Dinner/ })).toContainText('New');
+  await expect(page.getByRole('button', { name: /^Lunch/ })).not.toContainText('New');
+  await page.getByRole('button', { name: '1 change by others' }).click();
+  await expect(page.getByText('Ben added Dinner')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Dinner/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner/ })).not.toContainText('New');
+
+  await page.getByRole('button', { name: 'Balances' }).click();
+  await expect(page.getByText('Everyone spent')).toBeVisible();
+  await expect(page.getByText('₹1,000')).toBeVisible();
+});
+
+test('how to pay someone is shown with the payment, and who wrote it', async ({ page, browser }) => {
+  const ben = await join(browser, await createParty(page), 'Ben');
+  await openManage(page);
+  await unfold(page, 'How to pay you');
+  await page.getByLabel('How to pay you').fill('anna@bank');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await addExpense(page, 'Dinner', '900');
+
+  await ben.reload();
+  await ben.getByRole('button', { name: 'Settle up' }).click();
+  await ben.getByRole('button', { name: /^You pay Anna/ }).click();
+  await expect(ben.getByText('anna@bank')).toBeVisible();
+  await expect(ben.getByText('Written by Anna, today.')).toBeVisible();
+});

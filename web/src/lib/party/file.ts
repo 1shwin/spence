@@ -15,7 +15,7 @@ export function writeFile({ party, retentionDays, members, entries }: Omit<Party
     app: 'spence', format: 1, exported: new Date().toISOString(),
     amounts: 'in the smallest unit of their currency, such as paise or cents',
     party, retentionDays,
-    members: members.map(({ id, name, colour, removed }) => ({ id, name, colour, ...(removed && { removed }) })),
+    members: members.map(({ id, name, colour, removed, pay }) => ({ id, name, colour, ...(removed && { removed }), ...(pay && { pay }) })),
     expenses: entries.flatMap((entry) => (entry.type === 'expense' ? [entry.expense] : [])),
     payments: entries.flatMap((entry) => (entry.type === 'settlement' ? [entry.settlement] : [])),
   }, null, 2);

@@ -47,8 +47,11 @@
   let editing = $state('');
   let newName = $state('');
   let busy = $state(false);
+  // svelte-ignore state_referenced_locally
+  let pay = $state(party.member(party.me).pay ?? '');
+  const payChanged = $derived(pay.trim() !== (party.member(party.me).pay ?? ''));
   const unsaved = $derived(Boolean(
-    settingsUnsaved || name.trim() || (editing && newName.trim() && newName.trim() !== party.member(editing).name),
+    settingsUnsaved || payChanged || name.trim() || (editing && newName.trim() && newName.trim() !== party.member(editing).name),
   ));
   const taken = $derived(party.members.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()));
 
@@ -167,6 +170,13 @@
   </section>
 
   <div>
+    <Fold title="How to pay you">
+      <p>Shown to whoever pays you, such as a UPI ID or account number. Anyone with the party’s link can see it, and could change it, so every change is listed under Activity.</p>
+      <form onsubmit={(event) => { event.preventDefault(); attempt(() => party.saveMember(party.member(party.me), { pay: pay.trim() }), 'Saved'); }}>
+        <input bind:value={pay} maxlength="120" aria-label="How to pay you" placeholder="Not given" autocomplete="off" autocapitalize="off" spellcheck="false" disabled={party.offline} />
+        {#if payChanged}<button class="chip" disabled={busy || party.offline}>Save</button>{/if}
+      </form>
+    </Fold>
     <button class="onward" onclick={onactivity}>Activity<i></i></button>
     <fieldset disabled={party.offline}>
       <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} />

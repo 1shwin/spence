@@ -69,7 +69,7 @@ Server-visible fields:
 Payload contents:
 
 - **Party:** name, default currency, rates, rounding mode
-- **Member:** name
+- **Member:** name, and how to pay them if they gave it
 - **Expense:** title, notes, date, currency, rate used, payers with amounts, split method and inputs, items, discount, tax
 - **Settlement:** from, to, amount paid, amount cleared, list of debts cleared or moved, date, notes, and the original amount, currency and rate if it was paid in another currency
 - **Activity:** who, what, when, and what it replaced
@@ -151,6 +151,8 @@ Arrows move and merge; they never fade in or out:
 - Buttons sit in the middle and are as wide as the page, or share its width. Only a button that acts on one row sits at the end of that row.
 - The home screen has two ways to begin, a new party or joining one, and below them the parties on this device. Each way has its own screen, which the back button closes.
 - Managing a party starts with people and the invitation. Everything else is folded under its heading.
+- Balances starts with what everyone spent together and your share of it.
+- What other people added or changed since this device last showed the party says "New" or "Changed", with one button that lists all of it. This is worked out on the device, so the server does not learn what was read.
 - When a payment is smaller than the debt between the same two people, opening it says who covers the rest.
 - Panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.
 - You come first. Suggested payments between other people are collapsed into one line.
@@ -267,6 +269,7 @@ These rules belong in a form module with no user interface, tested separately li
 - The offline copy is kept as the server sent it, still encrypted, and is removed when a device forgets the party or is signed out.
 - Send `noindex` and `Referrer-Policy: no-referrer`, use a strict Content Security Policy, and keep party IDs out of logs.
 - Starting rate limits: 10 new parties per hour per IP, 60 writes per minute per device, 30 joins per hour per IP, 20 failed access attempts per hour per IP. Self-hosters can configure them. **[assumed]**
+- People can write how to pay them, such as a UPI ID. It is encrypted like everything else and shown with the payment, to be copied. Anyone with the link could replace it with their own, so it always says who wrote it and when, and asks to check with the person if it is recent or was written by someone else. This does not stop someone who pretends to be them.
 - The server still sees IP addresses, timing, record counts and sizes, and device counts. State this publicly.
 - The hosted server also serves the client code, so encryption does not protect against a malicious host. State this too.
 

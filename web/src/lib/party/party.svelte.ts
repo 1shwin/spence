@@ -1,7 +1,7 @@
 import type { ReadyPayment } from '../form/payment';
 import type { SavedExpense } from '../form/draft';
 import {
-  balances, calculateDebts, clearsForPayment, isSettled, suggestPlan, type ClearedDebt, type Debt, type MemberId, type Payment,
+  balances, breakDownExpense, calculateDebts, clearsForPayment, isSettled, suggestPlan, type ClearedDebt, type Debt, type MemberId, type Payment,
 } from '../money';
 import { api, ApiError, type Log, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
@@ -15,15 +15,17 @@ import { writeFile, type PartyFile } from './file';
 import { newId, newSecret } from './ids';
 import { InsecureError, LockedError, Vault, type Kind } from './vault';
 
-export interface Member { id: MemberId; name: string; colour: number; version: number; removed?: boolean }
+export interface Member { id: MemberId; name: string; colour: number; version: number; removed?: boolean; pay?: string }
 interface StoredEntry { version: number; deleted: boolean; entry: Entry }
 
 export type Status = 'loading' | 'ready' | 'join' | 'denied' | 'offline' | 'unreadable' | 'insecure';
 
-export const today = () => {
-  const now = new Date();
-  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+/** The day of a time, such as 2026-12-14, where this device is. */
+export const dayOf = (at: number) => {
+  const day = new Date(at);
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 };
+export const today = () => dayOf(Date.now());
 
 const byColour = (a: Member, b: Member) => a.colour - b.colour || (a.id < b.id ? -1 : 1);
 export const newestFirst = (a: { date: string; created: number }, b: { date: string; created: number }) =>
@@ -75,6 +77,16 @@ export class Party {
   #unpaid = $derived(calculateDebts(this.expenses, [], this.info.currency, this.info.rounding));
   plan = $derived(suggestPlan(this.debts, this.info.currency, this.info.rounding, this.#unpaid));
   balances = $derived(balances(this.debts));
+  /** Everyone's share of all expenses together, in the party's currency. */
+  shares = $derived.by(() => {
+    const shares = new Map<MemberId, number>();
+    for (const expense of this.expenses) {
+      for (const [id, share] of breakDownExpense(expense, this.info.currency, this.info.rounding).shares) {
+        shares.set(id, (shares.get(id) ?? 0) + share);
+      }
+    }
+    return shares;
+  });
   /** Everyone in the party. Someone removed counts again if an edit leaves them with a debt. */
   members = $derived(this.people.filter((person) => !person.removed || this.hasDebts(person.id)));
   removed = $derived(this.people.filter((person) => !this.members.includes(person)));
@@ -251,12 +263,13 @@ export class Party {
     });
   }
 
-  /** Renames, removes or brings back someone. */
-  saveMember({ id, version, name, colour, removed }: Member, change: { name?: string; removed?: boolean }): Promise<void> {
+  /** Renames, removes or brings back someone, or changes how to pay them. */
+  saveMember({ id, version, name, colour, removed, pay }: Member, change: { name?: string; removed?: boolean; pay?: string }): Promise<void> {
     return this.#inOrder(async () => {
-      const text = encode({ name, colour, ...(removed && { removed }), ...change });
+      const text = encode({ name, colour, ...(removed && { removed }), ...(pay && { pay }), ...change });
       const action: Action = change.name !== undefined
         ? { type: 'member-rename', member: id, before: name, after: change.name }
+        : change.pay !== undefined ? { type: 'member-pay', member: id, before: pay ?? '', after: change.pay }
         : { type: change.removed ? 'member-remove' : 'member-return', member: id };
       try {
         await this.#setMember(await this.#put('member', id, text, action,

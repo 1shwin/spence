@@ -22,6 +22,8 @@ export interface MemberInfo {
   colour: number;
   /** No longer in the party, but still named in past expenses. */
   removed?: boolean;
+  /** How to pay them, such as a UPI ID, in their own words. */
+  pay?: string;
 }
 
 export interface SavedSettlement extends Settlement {
@@ -40,7 +42,7 @@ export type Action =
   /** `before` is what it was, if the change replaced it. What came after is in the next one, or current. */
   | { type: 'add' | 'edit' | 'delete' | 'restore'; record: string; before?: Entry }
   | { type: 'member-add' | 'member-remove' | 'member-return'; member: MemberId }
-  | { type: 'member-rename'; member: MemberId; before: string; after: string }
+  | { type: 'member-rename' | 'member-pay'; member: MemberId; before: string; after: string }
   | { type: 'settings'; before: Partial<Settings>; after: Partial<Settings> }
   | { type: 'reset' };
 
@@ -62,7 +64,8 @@ export function decodeParty(payload: string): PartyInfo {
 export function decodeMember(payload: string): MemberInfo {
   const value = open(payload);
   check(isText(value.name) && isCount(value.colour));
-  return { name: value.name, colour: value.colour, ...(value.removed === true && { removed: true }) };
+  check(value.pay === undefined || isText(value.pay));
+  return { name: value.name, colour: value.colour, ...(value.removed === true && { removed: true }), ...(value.pay && { pay: value.pay }) };
 }
 
 export function decodeRecord(id: string, payload: string, partyCurrency: Currency): Entry | LogEntry {
@@ -87,7 +90,7 @@ function readActivity(id: string, value: unknown, partyCurrency: Currency): Acti
     case 'member-add': case 'member-remove': case 'member-return':
       check(isText(action.member));
       break;
-    case 'member-rename':
+    case 'member-rename': case 'member-pay':
       check(isText(action.member) && isText(action.before) && isText(action.after));
       break;
     case 'settings':

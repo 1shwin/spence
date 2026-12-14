@@ -8,16 +8,16 @@
     breakDownExpense, calculateBill, paymentRoutes, type ClearedDebt, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
   } from '../lib/money';
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
-  import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
+  import { dayInText, dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
-  import { expiryOf, graphHidden, knownParties, loadUnfinished, rememberGraph, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
-  import { share } from '../lib/party/share';
+  import { expiryOf, graphHidden, knownParties, lastLook, loadUnfinished, rememberGraph, rememberLook, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
+  import { copy, share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
   import { arrowKey, type Scene } from '../lib/graph/graph';
   import { failureText } from '../lib/party/api';
   import { colourOf, css, textOn } from '../lib/party/colours';
   import { newId } from '../lib/party/ids';
-  import { newestFirst, Party, today } from '../lib/party/party.svelte';
+  import { dayOf, newestFirst, Party, today } from '../lib/party/party.svelte';
   import ActivitySheet from './ActivitySheet.svelte';
   import ExpenseSheet from './ExpenseSheet.svelte';
   import Graph from './Graph.svelte';
@@ -189,11 +189,33 @@
       .flatMap((e) => [...breakDownExpense(e, party.info.currency, 'off').shares.values()])
       .reduce((sum, share) => sum + share, 0) / Math.max(1, party.members.length),
   );
+  // What other people changed since this device last showed the party.
+  // svelte-ignore state_referenced_locally
+  let since = $state(lastLook(id) ?? Infinity);
+  let newsRead = $state(false);
+  const news = $derived(party.activity.filter((change) => change.at > since && change.by !== party.me));
+  /** Expenses and payments among them, and whether each was added or only changed. */
+  const fresh = $derived(new Map(news.flatMap(({ action }): [string, string][] =>
+    (action.type === 'add' ? [[action.record, 'New']] : action.type === 'edit' || action.type === 'restore' ? [[action.record, 'Changed']] : []))));
+  $effect(() => {
+    if (party.status === 'ready' && document.visibilityState === 'visible') rememberLook(id, party.activity[0]?.at ?? Date.now());
+  });
+
   const scene = $derived({ debts: party.debts, plan: party.plan, showPlan: tab === 'plan', typical, highlight });
 
   $effect(() => {
     party.refresh();
-    const refresh = () => document.visibilityState === 'visible' && party.refresh();
+    let left = 0;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return void (left = Date.now());
+      // Coming back after a while counts as looking again. Going to another app for a moment does not.
+      if (left && Date.now() - left > 10 * 60_000) {
+        since = lastLook(id) ?? since;
+        newsRead = false;
+      }
+      left = 0;
+      party.refresh();
+    };
     const timer = setInterval(refresh, 20_000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
@@ -479,13 +501,15 @@
   {/if}
 {/snippet}
 
+{#snippet mark(record: string)}{#if fresh.has(record)}<b class="fresh">{fresh.get(record)}</b>{/if}{/snippet}
+
 {#snippet settlementRow(settlement: SavedSettlement)}
   {@const payment = settlement.payment}
   {@const moved = settlement.clears.filter((debt) => debt.moved)}
   {@const routes = payment && !moved.length ? paymentRoutes({ ...payment, clears: settlement.clears }) : []}
   <button class="row payment" aria-expanded={open === settlement.id} onclick={() => toggle(settlement.id)}>
     <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
-    <span>{settlementName(settlement)}</span>
+    <span>{settlementName(settlement)}{#if fresh.has(settlement.id)}<small>{@render mark(settlement.id)}</small>{/if}</span>
     {#if payment?.amountPaid}<em>{paidText(settlement, party.info.currency)}</em>{/if}
     <i class="chevron"></i>
   </button>
@@ -511,6 +535,23 @@
       </div>
       {@render changesLink(settlement.id)}
     </div>
+  {/if}
+{/snippet}
+
+{#snippet howToPay(member: string)}
+  {@const details = party.member(member).pay}
+  {#if details}
+    {@const change = party.activity.find(({ action }) => action.type === 'member-pay' && action.member === member)}
+    <div class="pay">
+      <span><small>How to pay {name(member)}</small>{details}</span>
+      <button class="chip" onclick={async () => say((await copy(details)) === 'copied' ? 'Copied' : 'This browser does not allow copying')}>Copy</button>
+    </div>
+    <!-- Anyone with the link could replace these with their own. -->
+    <p>
+      {#if !change}There is no record of who wrote this, so check with {name(member)} first.
+      {:else if change.by !== member}Written by {name(change.by)}, not by {name(member)}. Check with {name(member)} before paying.
+      {:else}Written by {name(member)}, {dayInText(dayOf(change.at))}.{#if Date.now() - change.at < 7 * 86_400_000}{' '}That is recent, so check if you did not expect it.{/if}{/if}
+    </p>
   {/if}
 {/snippet}
 
@@ -544,6 +585,7 @@
       {/each}
       {/each}
       {#if restOfDebt(payment)}<p>{restOfDebt(payment)}</p>{/if}
+      {#if payment.amountPaid && payment.to !== party.me}{@render howToPay(payment.to)}{/if}
       {#if payment.amountPaid}
         <div class="choices"><button class="chip" disabled={party.offline} onclick={() => payOther(payment)}>Record a different amount</button></div>
       {/if}
@@ -607,6 +649,9 @@
       {/if}
       {#key tab}<div class:arrive={direction} style:--from-x="{direction * 28}px">
       {#if tab === 'history'}
+        {#if news.length && !newsRead && !focus && !searching}
+          <button class="chip filter" onclick={() => { newsRead = true; log = {}; }} transition:slide={moving}>{news.length} {news.length === 1 ? 'change' : 'changes'} by others since you last looked</button>
+        {/if}
         {#if onlyPayments}
           <button class="chip filter" aria-label="Show everything, not only payments" onclick={() => (onlyPayments = false)}>Only payments<i class="cross"></i></button>
         {/if}
@@ -620,7 +665,7 @@
               {@const share = sharesOf(expense, party.info.currency, party.info.rounding).get(who)}
               <button class="row" aria-expanded={open === expense.id} onclick={() => toggle(expense.id)}>
                 <Marble {...marble(expense.payers[0]!.member)} />
-                <span>{expense.title || 'Expense'}{#if share}<small>{who === party.me ? 'Your' : `${name(who)}’s`} share {formatMoney(share, expense.currency)}</small>{:else}<small>Not split with {name(who)}</small>{/if}</span>
+                <span>{expense.title || 'Expense'}{#if share}<small>{@render mark(expense.id)}{who === party.me ? 'Your' : `${name(who)}’s`} share {formatMoney(share, expense.currency)}</small>{:else}<small>{@render mark(expense.id)}Not split with {name(who)}</small>{/if}</span>
                 <em>{total(expense)}</em>
                 <i class="chevron"></i>
               </button>
@@ -673,6 +718,12 @@
           {/if}
         {/each}
       {:else if tab === 'balances'}
+        {#if party.expenses.length}
+          <dl class="totals">
+            <div><dt>Everyone spent</dt><dd>{money([...party.shares.values()].reduce((sum, share) => sum + share, 0))}</dd></div>
+            <div><dt>{who === party.me ? 'Your' : `${name(who)}’s`} share</dt><dd>{money(party.shares.get(who) ?? 0)}</dd></div>
+          </dl>
+        {/if}
         {#each unsettled as person (person.id)}
           {@const shown = focus === person.id || open === `person:${person.id}`}
           <div class="person" class:shown transition:slide={moving} animate:flip={moving}>
@@ -833,6 +884,14 @@
   .info p:not(:has(span)) { display: block; }
   .list h3 { margin: 12px 0 0; color: var(--dim); font-size: 14px; font-weight: 500; }
   .changes { width: calc(100% + 38px); min-height: 44px; color: var(--dim); font-size: 14px; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
+  .fresh { margin-right: 8px; padding: 1px 8px; border-radius: var(--pill); background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 600; }
+  .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+  .totals div { padding: 10px 16px; border-radius: var(--box); background: var(--fill); }
+  dt { color: var(--dim); font-size: 14px; }
+  dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .pay { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 6px -38px; padding: 8px 8px 8px 16px; border-radius: var(--box); background: var(--fill); color: var(--ink); }
+  .pay span { overflow-wrap: anywhere; user-select: text; }
+  .pay .chip { flex: none; background: var(--bg); }
   .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: var(--pill); background: var(--fill); }
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
