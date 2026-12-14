@@ -3,7 +3,8 @@ import { evaluate, newDraft, setSubtotal } from '../form/draft';
 import { decodeEntry, decodeMember, decodeParty, encode } from './codec';
 import { nextColour } from './colours';
 import { likelyCurrency } from './currencies';
-import { newId } from './ids';
+import { readLink } from './device';
+import { newId, newSecret } from './ids';
 
 const INR = { code: 'INR', decimals: 2 };
 const expense = evaluate(setSubtotal(newDraft({
@@ -28,6 +29,13 @@ describe('payloads', () => {
   ])('refuses %s', (_, bad) => {
     expect(() => decodeEntry('e', JSON.stringify({ v: 1, type: 'expense', expense: bad }), INR)).toThrow();
   });
+});
+
+it('reads a pasted link', () => {
+  const [id, secret] = [newId(), newSecret()];
+  expect(readLink(`Join us: https://spence.example/p/${id}#${secret} !`)).toEqual({ host: 'spence.example', id, secret });
+  expect(readLink(`https://spence.example/p/${id}`)).toBeNull();
+  expect(readLink('hello')).toBeNull();
 });
 
 it('makes ids the server accepts', () => {

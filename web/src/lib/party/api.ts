@@ -1,6 +1,8 @@
 export interface RemoteEntry { id: string; version: number; payload: string }
 export interface RemoteRecord extends RemoteEntry { deleted: boolean }
 export interface RemoteParty extends RemoteEntry { retentionDays: number }
+/** `lastSeen` is a day in UTC, such as 2026-12-14. */
+export interface RemoteDevice { id: string; memberId: string; lastSeen: string }
 export interface Snapshot {
   party: RemoteParty;
   members: RemoteEntry[];
@@ -51,7 +53,8 @@ export const api = {
   /** Replaces the link's token and everything in the party, which must be complete and up to date. */
   reset: (party: string, body: { token: string; party: Sealed; members: Sealed[]; records: Sealed[] }) =>
     request<Snapshot>('POST', `/${party}/reset`, body, undefined, 120_000),
-  leave: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
+  devices: (party: string) => request<{ devices: RemoteDevice[] }>('GET', `/${party}/devices`),
+  signOut: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
   saveParty: ({ id, ...body }: RemoteParty) => request<RemoteParty>('PUT', `/${id}`, body),
   saveMember: (party: string, member: RemoteEntry) =>
     request<RemoteEntry>('PUT', `/${party}/members/${member.id}`, { version: member.version, payload: member.payload }),
@@ -59,13 +62,13 @@ export const api = {
     request<RemoteRecord>('PUT', `/${party}/records/${id}`, body),
 };
 
-export function failureText(error: unknown): string {
+export function failureText(error: unknown, result = 'Nothing was saved.'): string {
   switch (error instanceof ApiError ? error.failure : 'other') {
-    case 'offline': return 'You seem to be offline. Nothing was saved.';
+    case 'offline': return `You seem to be offline. ${result}`;
     case 'denied': return 'This device is no longer signed in. Open the party link again.';
     case 'rate_limited': return 'Too many changes at once. Wait a minute and try again.';
     case 'full': return 'This party is full.';
-    case 'conflict': return 'Someone else changed this first. Nothing was saved.';
-    default: return 'Something went wrong. Nothing was saved.';
+    case 'conflict': return `Someone else changed this first. ${result}`;
+    default: return `Something went wrong. ${result}`;
   }
 }

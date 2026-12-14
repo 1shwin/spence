@@ -55,7 +55,7 @@
     const { from, to } = draft;
     if (before || !from || !to) return null;
     const planned = party.planned(from, to);
-    if (planned) return { amount: planned.amountPaid, why: 'to settle up' };
+    if (planned?.amountPaid) return { amount: planned.amountPaid, why: 'to settle up' };
     const debt = party.debts.find((other) => other.from === from && other.to === to);
     return debt ? { amount: debt.amount, why: `${name(from)} ${from === party.me ? 'owe' : 'owes'} ${name(to)}` } : null;
   });

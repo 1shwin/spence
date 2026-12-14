@@ -4,8 +4,10 @@
   import { partyPath } from '../lib/party/device';
   import type { Member, Party } from '../lib/party/party.svelte';
   import { share } from '../lib/party/share';
+  import Devices from './Devices.svelte';
   import Marble from './Marble.svelte';
   import PartySettings from './PartySettings.svelte';
+  import Privacy from './Privacy.svelte';
   import Sheet from './Sheet.svelte';
 
   let { party, tint, onclose, onleave }: { party: Party; tint: string; onclose: () => void; onleave: () => void } = $props();
@@ -128,7 +130,7 @@
   {/if}
   <section>
     <h2>Invite</h2>
-    <p>Anyone with this link can see and change everything in the party.</p>
+    <p>Anyone with this link can see and change everything in the party. It is also the only key, so keep a copy: if everyone loses it, the party cannot be recovered.</p>
     <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} /></svg>
     <button class="save" onclick={invite}>Share link</button>
     <input class="url" readonly value={link} aria-label="Party link" onfocus={(e) => e.currentTarget.select()} />
@@ -142,7 +144,9 @@
       <button class="chip" onclick={() => (resetting = true)}>Reset link</button>
     {/if}
   </section>
+  <Devices {party} onmessage={say} />
   <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />
+  <Privacy />
   <p class="status" role="status">{message}</p>
 </Sheet>
 

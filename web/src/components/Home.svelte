@@ -1,8 +1,9 @@
 <script lang="ts">
   import { ApiError } from '../lib/party/api';
   import { currencies, currencyName, likelyCurrency } from '../lib/party/currencies';
-  import { knownParties } from '../lib/party/device';
+  import { knownParties, readLink } from '../lib/party/device';
   import { Party } from '../lib/party/party.svelte';
+  import Privacy from './Privacy.svelte';
   import { InsecureError } from '../lib/party/vault';
 
   let { onopen }: { onopen: (party: { id: string; secret: string }) => void } = $props();
@@ -14,6 +15,16 @@
   let code = $state(likelyCurrency(navigator.language));
   let busy = $state(false);
   let problem = $state('');
+
+  let link = $state('');
+  let linkProblem = $state('');
+  function openLink(event: SubmitEvent) {
+    event.preventDefault();
+    const found = readLink(link);
+    if (!found) linkProblem = 'This is not a complete party link.';
+    else if (found.host && found.host !== location.host) linkProblem = `This link belongs to ${found.host}. Open it there.`;
+    else onopen(found);
+  }
 
   async function create(event: SubmitEvent) {
     event.preventDefault();
@@ -57,6 +68,7 @@
           {/each}
         </select>
       </label>
+      <p class="dim note">You will get a link to share. It is the only key to the party, so if everyone loses it, nobody can get the party back, not even whoever runs this server.</p>
       {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
       <button class="primary" disabled={busy || !name.trim() || !myName.trim()}>Create party</button>
       {#if known.length}<button type="button" class="link" onclick={() => (creating = false)}>Cancel</button>{/if}
@@ -69,11 +81,21 @@
     </nav>
     <button class="primary" onclick={() => (creating = true)}>New party</button>
   {/if}
+  <form class="open" onsubmit={openLink}>
+    <label class="field">Have a link already?
+      <input bind:value={link} placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" oninput={() => (linkProblem = '')} />
+    </label>
+    {#if linkProblem}<p class="bad" role="alert">{linkProblem}</p>{/if}
+    {#if link.trim()}<button class="primary">Open party</button>{/if}
+  </form>
+  <Privacy />
 </main>
 
 <style>
   form, nav { display: grid; gap: 18px; }
   nav { gap: 8px; }
+  .note { font-size: 15px; }
+  .open { margin-top: 20px; gap: 12px; }
   nav button {
     min-height: 60px; padding: 12px 18px; border-radius: 18px; background: var(--fill);
     font-size: 18px; font-weight: 600; text-align: left; overflow-wrap: anywhere;

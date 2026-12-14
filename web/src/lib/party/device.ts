@@ -61,6 +61,12 @@ export function pendingReset(party: string): string | null {
 }
 export const partyPath = (party: { id: string; secret: string }) => `/p/${party.id}${party.secret && `#${party.secret}`}`;
 
+/** Finds the party in a pasted link, or returns null if part of it is missing. */
+export function readLink(text: string): { id: string; secret: string; host: string } | null {
+  const match = /(?:\/\/([^/\s]+))?\/p\/([\w-]{16,64})#([\w-]{20,})/.exec(text);
+  return match && { host: match[1] ?? '', id: match[2]!, secret: match[3]! };
+}
+
 /** An expense or payment that was being written when the app closed. */
 export type Unfinished =
   | { kind: 'expense'; draft: Draft; opened: SavedExpense | null }

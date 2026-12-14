@@ -93,7 +93,8 @@
     return settlement ? settlementName(settlement) : 'Payment';
   }
   const settlementName = ({ payment }: SavedSettlement) =>
-    payment ? `${name(payment.from, true)} paid ${name(payment.to)}` : 'Debts cancelled out';
+    payment?.amountPaid === 0 ? `${name(payment.from, true)} and ${name(payment.to)}, small debt cleared`
+      : payment ? `${name(payment.from, true)} paid ${name(payment.to)}` : 'Debts cancelled out';
 
   type Item = { id: string; date: string; created: number } &
     ({ expense: SavedExpense; settlement?: undefined } | { settlement: SavedSettlement; expense?: undefined });
@@ -326,7 +327,8 @@
   function pay(payment: PlannedPayment) {
     const { clears, ...details } = payment;
     graph?.pay(payment);
-    settle(details, clears, `${name(payment.from, true)} paid ${name(payment.to)} ${money(payment.amountPaid)}`);
+    settle(details, clears, payment.amountPaid
+      ? `${name(payment.from, true)} paid ${name(payment.to)} ${money(payment.amountPaid)}` : 'Small debt cleared');
   }
 
   function settle(payment: Omit<PlannedPayment, 'clears'> | null, clears: Debt[], text: string) {
@@ -347,7 +349,7 @@
   }
 
   async function shareSummary() {
-    const lines = party.plan.payments.map((p) =>
+    const lines = party.plan.payments.filter((p) => p.amountPaid).map((p) =>
       `${party.member(p.from).name} pays ${party.member(p.to).name} ${money(p.amountPaid)}`);
     const result = await share({ title: party.info.name, text: [`${party.info.name}, to settle up:`, ...lines].join('\n') });
     if (result === 'copied') say('Summary copied');
@@ -392,7 +394,7 @@
   <button class="row payment" aria-expanded={open === settlement.id} onclick={() => toggle(settlement.id)}>
     <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
     <span>{settlementName(settlement)}</span>
-    {#if payment}<em>{paidText(settlement, party.info.currency)}</em>{/if}
+    {#if payment?.amountPaid}<em>{paidText(settlement, party.info.currency)}</em>{/if}
   </button>
   {#if open === settlement.id}
     <div class="info" transition:slide={moving} {@attach bringToTop}>
@@ -406,11 +408,11 @@
       {/if}
       {#if settlement.notes}<p class="notes">{settlement.notes}</p>{/if}
       <div class="actions">
-        {#if payment}
+        {#if payment?.amountPaid}
           <button class="quiet" onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
           <button class="quiet" onclick={() => duplicatePayment(settlement)}>Duplicate</button>
         {/if}
-        <button class="quiet" onclick={() => remove(settlement.id, payment ? 'Payment deleted' : 'Debts put back')}>{payment ? 'Delete' : 'Undo'}</button>
+        <button class="quiet" onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
       </div>
     </div>
   {/if}
@@ -421,11 +423,16 @@
   <div class="split">
     <button class="row" aria-expanded={open === key} onclick={() => toggle(key)}>
       <Marble {...marble(payment.from === who ? payment.to : payment.from)} />
-      <span>{name(payment.from, true)} {payment.from === party.me ? 'pay' : 'pays'} {name(payment.to)}</span>
-      <em>{money(payment.amountPaid)}</em>
+      {#if payment.amountPaid}
+        <span>{name(payment.from, true)} {payment.from === party.me ? 'pay' : 'pays'} {name(payment.to)}</span>
+        <em>{money(payment.amountPaid)}</em>
+      {:else}
+        <span>{name(payment.from, true)} {payment.from === party.me ? 'owe' : 'owes'} {name(payment.to)}<small>too small to pay</small></span>
+        <em>{money(payment.amountCleared)}</em>
+      {/if}
     </button>
     <button class="paid" onclick={() => pay(payment)}
-      aria-label="Mark as paid: {name(payment.from, true)} to {name(payment.to)}">Mark paid</button>
+      aria-label="{payment.amountPaid ? 'Mark as paid' : 'Clear'}: {name(payment.from, true)} to {name(payment.to)}">{payment.amountPaid ? 'Mark paid' : 'Clear'}</button>
   </div>
   {#if open === key}
     <div class="info" transition:slide={moving} {@attach bringToTop}>
@@ -596,7 +603,7 @@
         {#if !plan.mine.length && !plan.others.length && (focus || !party.plan.loops.length)}
           <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'have' : 'has'} nothing to settle.` : 'Nobody owes anybody anything.'}</p>
         {/if}
-        {#if party.plan.payments.length}
+        {#if party.plan.payments.some((p) => p.amountPaid)}
           <div class="actions"><button class="quiet" onclick={shareSummary}>Share summary</button></div>
         {/if}
         {#if party.settlements.length}

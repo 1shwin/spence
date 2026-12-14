@@ -3,7 +3,7 @@ import type { SavedExpense } from '../form/draft';
 import {
   balances, calculateDebts, clearsForPayment, suggestPlan, type Debt, type MemberId, type Payment,
 } from '../money';
-import { api, ApiError, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
+import { api, ApiError, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
   decodeEntry, decodeMember, decodeParty, encode, type Entry, type PartyInfo, type SavedSettlement,
 } from './codec';
@@ -230,8 +230,17 @@ export class Party {
     if (!this.info.rates[code]) this.setRate(code, rate).catch(() => {});
   }
 
+  /** Everyone's signed-in devices. */
+  async devices(): Promise<RemoteDevice[]> {
+    return (await api.devices(this.id)).devices;
+  }
+
+  signOut(device: string): Promise<void> {
+    return api.signOut(this.id, device);
+  }
+
   async leaveDevice(): Promise<void> {
-    if (this.device) await api.leave(this.id, this.device.id);
+    if (this.device) await api.signOut(this.id, this.device.id);
     forgetParty(this.id);
   }
 

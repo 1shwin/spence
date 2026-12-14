@@ -7,7 +7,7 @@
     setCurrency, setItem, setMethod, setPaid, setPayer, setShares, setSubtotal, toggleItemMember, toggleMember,
     togglePayer, type Draft, type Issue, type Method, type SavedExpense,
   } from '../lib/form/draft';
-  import { calculateDebts, convert } from '../lib/money';
+  import { calculateDebts, convert, type Bill } from '../lib/money';
   import { ApiError, failureText } from '../lib/party/api';
   import { differencesBetween, joinNames, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
@@ -75,6 +75,14 @@
       ontoggle: () => choose(pressed ? [] : [...new Set([...selected, ...ids])]),
     };
   };
+  /** A fixed discount or tax as a percentage of what it applies to, such as "about 8.33%". */
+  function percentOf(bill: Bill, kind: 'discount' | 'tax'): string {
+    const base = kind === 'tax' ? bill.subtotal - bill.discount : bill.subtotal;
+    if (!base) return '';
+    const exact = (bill[kind] / base) * 100;
+    const shown = Math.round(exact * 100) / 100;
+    return `${Math.abs(exact - shown) < 1e-9 ? '' : 'about '}${shown}%`;
+  }
   const moving = $derived({ duration: prefersReducedMotion.current ? 0 : 220 });
 
   const unassigned = $derived(result.issues.find((issue) => issue.code === 'unassigned'));
@@ -214,7 +222,8 @@
   {@const value = draft[kind]}
   <div class="line">
     <span class="who">{label}</span>
-    {#if value?.type === 'percent' && value.text && result.bill}<span class="quiet-text">{money(result.bill[kind])}</span>{/if}
+    {#if value?.type === 'percent' && value.text && result.bill}<span class="quiet-text">{money(result.bill[kind])}</span>
+    {:else if value?.type === 'amount' && value.text && result.bill}<span class="quiet-text">{percentOf(result.bill, kind)}</span>{/if}
     <AmountInput {currency} symbol={value?.type === 'amount'} value={value?.text ?? ''} placeholder="0" aria-label={label}
       onvalue={(text) => (draft = setAdjustment(draft, kind, { text }))} />
     <select aria-label="{label} type" value={value?.type ?? 'percent'}
