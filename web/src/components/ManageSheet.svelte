@@ -38,6 +38,12 @@
     say(result === 'copied' ? 'Link copied.' : result === 'failed' ? 'Copy the link below instead.' : '');
   }
 
+  let resetting = $state(false);
+  const reset = () => attempt(async () => {
+    await party.resetLink();
+    resetting = false;
+  }, 'Link reset. Share the new one.');
+
   async function add(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !name.trim() || taken) return;
@@ -126,6 +132,15 @@
     <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} /></svg>
     <button class="save" onclick={invite}>Share link</button>
     <input class="url" readonly value={link} aria-label="Party link" onfocus={(e) => e.currentTarget.select()} />
+    {#if resetting}
+      <p>The old link stops working and every other device is signed out. Everyone will need the new link from you.</p>
+      <div class="choices">
+        <button class="chip bad" disabled={busy} onclick={reset}>{busy ? 'Resetting…' : 'Reset link'}</button>
+        <button class="chip" disabled={busy} onclick={() => (resetting = false)}>Cancel</button>
+      </div>
+    {:else}
+      <button class="chip" onclick={() => (resetting = true)}>Reset link</button>
+    {/if}
   </section>
   <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />
   <p class="status" role="status">{message}</p>
@@ -147,5 +162,7 @@
   section { display: grid; gap: 14px; margin-top: 12px; }
   svg { width: min(220px, 70%); margin: auto; border-radius: 16px; background: #fff; }
   path { fill: #17151a; }
+  .choices { display: flex; gap: 8px; }
+  section > .chip { justify-self: start; }
   .url { width: 100%; }
 </style>

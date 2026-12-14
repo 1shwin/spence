@@ -3,6 +3,7 @@
   import { currencies, currencyName, likelyCurrency } from '../lib/party/currencies';
   import { knownParties } from '../lib/party/device';
   import { Party } from '../lib/party/party.svelte';
+  import { InsecureError } from '../lib/party/vault';
 
   let { onopen }: { onopen: (party: { id: string; secret: string }) => void } = $props();
 
@@ -26,7 +27,8 @@
     } catch (error) {
       const failure = error instanceof ApiError ? error.failure : 'other';
       problem =
-        failure === 'offline' ? 'You seem to be offline. Try again when you are connected.'
+        error instanceof InsecureError ? 'Spence encrypts everything, which browsers only allow over HTTPS. Open this page with https:// instead.'
+        : failure === 'offline' ? 'You seem to be offline. Try again when you are connected.'
         : failure === 'rate_limited' ? 'Too many new parties from this network. Try again in an hour.'
         : 'Something went wrong. Please try again.';
     } finally {

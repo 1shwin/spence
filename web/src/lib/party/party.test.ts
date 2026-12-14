@@ -3,7 +3,7 @@ import { evaluate, newDraft, setSubtotal } from '../form/draft';
 import { decodeEntry, decodeMember, decodeParty, encode } from './codec';
 import { nextColour } from './colours';
 import { likelyCurrency } from './currencies';
-import { accessToken, newId, newSecret } from './ids';
+import { newId } from './ids';
 
 const INR = { code: 'INR', decimals: 2 };
 const expense = evaluate(setSubtotal(newDraft({
@@ -30,12 +30,8 @@ describe('payloads', () => {
   });
 });
 
-it('makes ids and tokens the server accepts', () => {
+it('makes ids the server accepts', () => {
   expect(newId()).toMatch(/^[\w-]{16,64}$/);
-  const secret = newSecret();
-  expect(accessToken(secret)).toMatch(/^[\w-]{32,128}$/);
-  expect(accessToken(secret)).toBe(accessToken(secret));
-  expect(accessToken(secret)).not.toContain(secret);
 });
 
 it('picks sensible defaults', () => {

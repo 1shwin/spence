@@ -10,7 +10,7 @@
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
-  import { loadUnfinished, type Unfinished } from '../lib/party/device';
+  import { loadUnfinished, partyPath, type Unfinished } from '../lib/party/device';
   import { share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
   import { arrowKey, type Scene } from '../lib/graph/graph';
@@ -31,6 +31,11 @@
   // App creates a new page for each party, so these never change.
   // svelte-ignore state_referenced_locally
   const party = new Party(id, secret);
+
+  // The address has to follow when the link is reset.
+  $effect(() => {
+    if (party.secret !== secret) history.replaceState(null, '', partyPath(party));
+  });
 
   type Tab = 'history' | 'balances' | 'plan';
   const tabs: [Tab, string][] = [['history', 'History'], ['balances', 'Balances'], ['plan', 'Settle up']];
@@ -451,12 +456,14 @@
     {:else}
       <h1>
         {party.status === 'denied' ? 'This link does not work'
-          : party.status === 'offline' ? 'You are offline' : 'This party cannot be opened'}
+          : party.status === 'offline' ? 'You are offline'
+          : party.status === 'insecure' ? 'This needs a secure connection' : 'This party cannot be opened'}
       </h1>
       <p>
         {party.status === 'denied'
-          ? 'It may be incomplete, or the party may have been deleted after a long time without use. Ask someone in the party for the link again.'
+          ? 'Someone may have reset it, part of it may be missing, or the party may have been deleted after a long time without use. Ask someone in the party for the current link.'
           : party.status === 'offline' ? 'Connect to the internet to open this party.'
+          : party.status === 'insecure' ? 'Spence encrypts everything, which browsers only allow over HTTPS. Open the link with https:// instead.'
           : 'It may have been made with a newer version of Spence. Reload the page to update.'}
       </p>
       <button class="primary" onclick={() => { party.status = 'loading'; party.refresh(); }}>Try again</button>

@@ -2,7 +2,9 @@
 
 A privacy-first, mobile-first way to split expenses. No login, and easy to self-host.
 
-Spence is in early development. You can create a party, share its link, split expenses equally, by shares, by amount or item by item, and settle up. Offline reading, export and the activity log are still to come. Data is not encrypted yet, so whoever runs the server can read it. See [SPEC.md](SPEC.md) for the plan.
+Spence is in early development. You can create a party, share its link, split expenses equally, by shares, by amount or item by item, and settle up. Offline reading, export and the activity log are still to come. See [SPEC.md](SPEC.md) for the plan.
+
+Everything in a party is encrypted on your device with a key that is only in its link. The server still sees IP addresses, timing, and the number and size of entries. It also serves the app itself, so you have to trust whoever runs it not to change the code.
 
 ## Run it
 
@@ -13,7 +15,12 @@ Needs Go 1.26 or later and Node 22 or later.
 SPENCE_INSECURE_COOKIES=true go run ./cmd/spence
 ```
 
-Then open http://127.0.0.1:8080. To try it on a phone on the same network, add `SPENCE_ADDR=0.0.0.0:8080` and open `http://<your computer's IP>:8080`. Without HTTPS anyone on that network can read the traffic, so use this for testing only.
+Then open http://127.0.0.1:8080.
+
+Browsers only allow encryption over HTTPS or on the same computer, so a phone cannot use `http://<your computer's IP>:8080`. To try it on a phone, either:
+
+- **Android, by USB:** run `adb reverse tcp:8080 tcp:8080` and open http://127.0.0.1:8080 on the phone.
+- **Any phone:** put an HTTPS proxy in front, such as `tailscale serve 8080`, and leave out `SPENCE_INSECURE_COOKIES`.
 
 ## Development
 
@@ -47,13 +54,14 @@ npm ci
 npm run dev    # needs the server running too
 npm test
 npm run check
+npm run build && npm run e2e    # browser tests; first run: npx playwright install chromium
 ```
 
 | Folder in `web/src` | Contents |
 |---|---|
 | `lib/money` | Splits, debts and the settling plan |
 | `lib/form` | Reading amounts and the rules of the expense form |
-| `lib/party` | Saving, loading and checking party data |
+| `lib/party` | Encrypting, saving, loading and checking party data |
 | `lib/graph` | The marbles and arrows |
 | `components` | Screens |
 

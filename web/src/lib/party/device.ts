@@ -32,6 +32,32 @@ export function forgetParty(id: string): void {
   save(knownParties().filter((known) => known.id !== id));
   saveUnfinished(id, 'expense');
   saveUnfinished(id, 'payment');
+  savePendingReset(id, null);
+}
+
+const resetKey = (party: string) => `spence.reset.${party}`;
+
+/**
+ * Keeps the new secret while a link is being reset. If the server's answer is lost,
+ * this is the only copy, and without it nobody could open the party again.
+ * Returns whether it was stored.
+ */
+export function savePendingReset(party: string, secret: string | null): boolean {
+  try {
+    if (secret) localStorage.setItem(resetKey(party), secret);
+    else localStorage.removeItem(resetKey(party));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function pendingReset(party: string): string | null {
+  try {
+    return localStorage.getItem(resetKey(party));
+  } catch {
+    return null;
+  }
 }
 export const partyPath = (party: { id: string; secret: string }) => `/p/${party.id}${party.secret && `#${party.secret}`}`;
 

@@ -8,3 +8,5 @@ coverage/
 *.db-*
 .claude/
 /spence
+web/test-results/
+web/playwright-report/

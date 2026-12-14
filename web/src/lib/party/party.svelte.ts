@@ -8,13 +8,14 @@ import {
   decodeEntry, decodeMember, decodeParty, encode, type Entry, type PartyInfo, type SavedSettlement,
 } from './codec';
 import { nextColour } from './colours';
-import { forgetParty, knownParties, rememberParty } from './device';
-import { accessToken, newId, newSecret } from './ids';
+import { forgetParty, knownParties, pendingReset, rememberParty, savePendingReset } from './device';
+import { newId, newSecret } from './ids';
+import { InsecureError, LockedError, Vault, type Kind } from './vault';
 
 export interface Member { id: MemberId; name: string; colour: number; version: number; removed?: boolean }
 interface StoredEntry { version: number; deleted: boolean; entry: Entry }
 
-export type Status = 'loading' | 'ready' | 'join' | 'denied' | 'offline' | 'unreadable';
+export type Status = 'loading' | 'ready' | 'join' | 'denied' | 'offline' | 'unreadable' | 'insecure';
 
 export const today = () => {
   const now = new Date();
@@ -37,6 +38,7 @@ export class Party {
   /** Records this version of the app cannot understand. They are left untouched. */
   unreadable = $state(0);
   #entries = $state.raw<ReadonlyMap<string, StoredEntry>>(new Map());
+  #vault: Vault | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #saving = 0;
 
@@ -62,14 +64,21 @@ export class Party {
   members = $derived(this.people.filter((person) => !person.removed || this.hasDebts(person.id)));
   removed = $derived(this.people.filter((person) => !this.members.includes(person)));
 
-  constructor(readonly id: string, readonly secret: string) {}
+  /** The part of the link that only people in the party have. Changes when the link is reset. */
+  secret = $state('');
+
+  constructor(readonly id: string, secret: string) {
+    this.secret = secret;
+  }
 
   static async create(info: PartyInfo, myName: string): Promise<{ id: string; secret: string }> {
     const id = newId();
     const secret = newSecret();
+    const vault = await Vault.open(id, secret);
+    const me = newId();
     await api.create({
-      id, token: accessToken(secret), payload: encode(info),
-      member: { id: newId(), payload: encode({ name: myName, colour: 0 }) },
+      id, token: vault.token, payload: await vault.seal('party', id, encode(info)),
+      member: { id: me, payload: await vault.seal('member', me, encode({ name: myName, colour: 0 })) },
     });
     rememberParty({ id, secret, name: info.name });
     return { id, secret };
@@ -88,43 +97,99 @@ export class Party {
     return ids.length === this.members.length && this.members.every((member) => ids.includes(member.id));
   }
 
-  /** Fetches the latest state, unless something is being saved, which it could overwrite. */
+  /** Fetches the latest state. */
   refresh(): Promise<void> {
     return this.#inOrder(async () => {
       try {
-        const snapshot = await api.get(this.id, this.secret ? accessToken(this.secret) : undefined);
-        if (!this.#saving) this.#apply(snapshot);
+        const vault = await this.#unlock();
+        await this.#apply(await api.get(this.id, vault.token), vault);
       } catch (error) {
-        const failure = error instanceof ApiError ? error.failure : 'other';
-        if (failure === 'denied') this.status = 'denied';
-        // Keep showing what we have if a later refresh fails.
-        else if (this.status === 'loading') this.status = error instanceof ApiError ? 'offline' : 'unreadable';
+        const denied = error instanceof LockedError || (error instanceof ApiError && error.failure === 'denied');
+        if (denied) {
+          if (!(await this.#finishReset())) this.status = 'denied';
+        } else if (this.status === 'loading') {
+          // Once open, keep showing what we have if a later refresh fails.
+          this.status = error instanceof ApiError ? 'offline' : error instanceof InsecureError ? 'insecure' : 'unreadable';
+        }
       }
     });
   }
 
+  async #unlock(): Promise<Vault> {
+    return (this.#vault ??= await Vault.open(this.id, this.secret));
+  }
+
+  /**
+   * Replaces the link, so that the old one and every other device stop working, and
+   * encrypts the whole party again with the new one.
+   */
+  resetLink(): Promise<void> {
+    return this.#inOrder(async () => {
+      const old = await this.#unlock();
+      // An earlier attempt may still reach the server, so always use the same secret.
+      const secret = pendingReset(this.id) ?? newSecret();
+      const next = await Vault.open(this.id, secret);
+      const { party, members, records } = await api.get(this.id, old.token);
+      const reseal = (kind: Kind) => async ({ id, version, payload }: RemoteEntry) => {
+        const text = await old.unseal(kind, id, payload).catch(() => null);
+        // What could not be read before stays as it is.
+        return { id, version, payload: text === null ? payload : await next.seal(kind, id, text) };
+      };
+      const body = {
+        token: next.token,
+        party: await reseal('party')(party),
+        members: await Promise.all(members.map(reseal('member'))),
+        records: await Promise.all(records.map(reseal('record'))),
+      };
+      // Without a copy of the new secret, a lost answer would lock everyone out.
+      if (!savePendingReset(this.id, secret)) throw new Error('storage is blocked');
+      await this.#adopt(next, await api.reset(this.id, body));
+    });
+  }
+
+  /** Switches to the new link if an earlier reset worked but its answer was lost. */
+  async #finishReset(): Promise<boolean> {
+    const secret = pendingReset(this.id);
+    if (!secret || secret === this.secret) return false;
+    try {
+      const vault = await Vault.open(this.id, secret);
+      await this.#adopt(vault, await api.get(this.id, vault.token));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async #adopt(vault: Vault, snapshot: Snapshot): Promise<void> {
+    this.#vault = vault;
+    this.secret = vault.secret;
+    rememberParty({ id: this.id, secret: vault.secret, name: this.info.name || 'Party' });
+    savePendingReset(this.id, null);
+    await this.#apply(snapshot, vault);
+  }
+
   join(member: { id: MemberId } | { name: string }): Promise<void> {
     return this.#inOrder(async () => {
-      const body = 'id' in member ? { id: member.id } : this.#newMember(member.name);
-      this.#apply(await api.join(this.id, accessToken(this.secret), body));
+      const vault = await this.#unlock();
+      const body = 'id' in member ? { id: member.id } : await this.#newMember(member.name);
+      await this.#apply(await api.join(this.id, vault.token, body), vault);
     });
   }
 
   addMember(name: string): Promise<void> {
     return this.#inOrder(async () => {
-      const saved = await api.saveMember(this.id, { ...this.#newMember(name), version: 0 });
-      this.#setMember(saved);
+      await this.#setMember(await api.saveMember(this.id, { ...(await this.#newMember(name)), version: 0 }));
     });
   }
 
   /** Renames, removes or brings back someone. */
   saveMember({ id, version, name, colour, removed }: Member, change: { name?: string; removed?: boolean }): Promise<void> {
     return this.#inOrder(async () => {
-      const payload = encode({ name, colour, ...(removed && { removed }), ...change });
+      const text = encode({ name, colour, ...(removed && { removed }), ...change });
       try {
-        this.#setMember(await api.saveMember(this.id, { id, version, payload }));
+        await this.#setMember(await this.#put('member', id, text, (payload) => api.saveMember(this.id, { id, version, payload })));
       } catch (error) {
-        if (isConflict(error)) this.#setMember(error.current as RemoteEntry);
+        if (isConflict(error)) await this.#setMember(error.current as RemoteEntry);
         throw error;
       }
     });
@@ -141,11 +206,13 @@ export class Party {
   /** Changes some settings, leaving the others as they are on the server. */
   saveSettings(change: Partial<PartyInfo>, retentionDays = this.retentionDays): Promise<void> {
     return this.#inOrder(async () => {
-      const payload = encode({ ...this.info, ...change });
+      const text = encode({ ...this.info, ...change });
       try {
-        this.#setParty(await api.saveParty({ id: this.id, version: this.#version, payload, retentionDays }));
+        await this.#setParty(await this.#put('party', this.id, text,
+          (payload) => api.saveParty({ id: this.id, version: this.#version, payload, retentionDays }),
+          (current) => current.retentionDays === retentionDays));
       } catch (error) {
-        if (isConflict(error)) this.#setParty(error.current as RemoteParty);
+        if (isConflict(error)) await this.#setParty(error.current as RemoteParty);
         throw error;
       }
     });
@@ -245,16 +312,16 @@ export class Party {
       // Read the version now, as an earlier save in the queue may have raised it.
       const version = this.#entries.get(id)?.version ?? 0;
       try {
-        const saved = await api.saveRecord(this.id, { id, version, deleted, payload: encode(entry) });
+        const saved = await this.#put('record', id, encode(entry),
+          (payload) => api.saveRecord(this.id, { id, version, deleted, payload }),
+          (current) => current.deleted === deleted);
         const shown = this.#entries.get(id);
         if (shown) this.#set(id, { ...shown, version: saved.version });
       } catch (error) {
         if (isConflict(error)) {
-          const current = error.current as RemoteRecord;
-          this.#set(id, {
-            version: current.version, deleted: current.deleted,
-            entry: decodeEntry(id, current.payload, this.info.currency),
-          });
+          const { version, deleted, payload } = error.current as RemoteRecord;
+          const text = await (await this.#unlock()).unseal('record', id, payload);
+          this.#set(id, { version, deleted, entry: decodeEntry(id, text, this.info.currency) });
         } else {
           this.#set(id, before);
         }
@@ -265,6 +332,25 @@ export class Party {
     });
   }
 
+  /**
+   * Encrypts and sends a change. If an earlier attempt was saved but its answer was
+   * lost, the server reports a conflict with what is being sent, which is a success.
+   */
+  async #put<T extends RemoteEntry>(
+    kind: Kind, id: string, text: string, send: (payload: string) => Promise<T>, same: (current: T) => boolean = () => true,
+  ): Promise<T> {
+    const vault = await this.#unlock();
+    try {
+      return await send(await vault.seal(kind, id, text));
+    } catch (error) {
+      if (isConflict(error)) {
+        const current = error.current as T;
+        if (same(current) && (await vault.unseal(kind, id, current.payload)) === text) return current;
+      }
+      throw error;
+    }
+  }
+
   #set(id: string, stored: StoredEntry | undefined): void {
     const entries = new Map(this.#entries);
     if (stored) entries.set(id, stored);
@@ -272,13 +358,13 @@ export class Party {
     this.#entries = entries;
   }
 
-  #setMember(remote: RemoteEntry): void {
-    const member = { id: remote.id, version: remote.version, ...decodeMember(remote.payload) };
+  async #setMember({ id, version, payload }: RemoteEntry): Promise<void> {
+    const member = { id, version, ...decodeMember(await (await this.#unlock()).unseal('member', id, payload)) };
     this.people = [...this.people.filter((other) => other.id !== member.id), member].sort(byColour);
   }
 
-  #setParty(remote: RemoteParty): void {
-    this.info = decodeParty(remote.payload);
+  async #setParty(remote: RemoteParty): Promise<void> {
+    this.info = decodeParty(await (await this.#unlock()).unseal('party', this.id, remote.payload));
     this.#version = remote.version;
     this.retentionDays = remote.retentionDays;
     this.#remember();
@@ -292,9 +378,10 @@ export class Party {
     }
   }
 
-  #newMember(name: string) {
+  async #newMember(name: string) {
+    const id = newId();
     const colour = nextColour(this.people.map((member) => member.colour));
-    return { id: newId(), payload: encode({ name, colour }) };
+    return { id, payload: await (await this.#unlock()).seal('member', id, encode({ name, colour })) };
   }
 
   #inOrder<T>(task: () => Promise<T>): Promise<T> {
@@ -303,20 +390,22 @@ export class Party {
     return result;
   }
 
-  #apply(snapshot: Snapshot): void {
-    const info = decodeParty(snapshot.party.payload);
-    const members = snapshot.members
-      .map((member) => ({ id: member.id, version: member.version, ...decodeMember(member.payload) }))
-      .sort(byColour);
+  /** Shows what the server sent, unless something is being saved, which it could overwrite. */
+  async #apply(snapshot: Snapshot, vault: Vault): Promise<void> {
+    const info = decodeParty(await vault.unseal('party', this.id, snapshot.party.payload));
+    const members = (await Promise.all(snapshot.members.map(async ({ id, version, payload }) =>
+      ({ id, version, ...decodeMember(await vault.unseal('member', id, payload)) })))).sort(byColour);
     const entries = new Map<string, StoredEntry>();
     let unreadable = 0;
-    for (const { id, version, deleted, payload } of snapshot.records) {
+    await Promise.all(snapshot.records.map(async ({ id, version, deleted, payload }) => {
       try {
-        entries.set(id, { version, deleted, entry: decodeEntry(id, payload, info.currency) });
+        entries.set(id, { version, deleted, entry: decodeEntry(id, await vault.unseal('record', id, payload), info.currency) });
       } catch {
         if (!deleted) unreadable++;
       }
-    }
+    }));
+    // Decrypting takes a moment, so check only now.
+    if (this.#saving) return;
     this.info = info;
     this.#version = snapshot.party.version;
     this.retentionDays = snapshot.party.retentionDays;

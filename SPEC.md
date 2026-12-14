@@ -22,7 +22,7 @@ This is primarily a learning project. When priorities conflict, the higher one w
 - Debt graph, per-person breakdown, settling plan, mark as paid, copyable settlement summary
 - Multiple currencies with party-set rates
 - Offline reading, dark mode, export and import of the app's own format
-- End-to-end encryption (first thing to cut if v1 drags)
+- End-to-end encryption
 
 **Later or undecided:** recurring expenses, charts beyond the debt graph, multiple languages, remembering the last split.
 
@@ -37,7 +37,7 @@ This is primarily a learning project. When priorities conflict, the higher one w
 
 ### Encryption that can be dropped
 
-The server treats expense, settlement, member and party details as opaque payloads in either case. One client module encodes and decodes them. With encryption it uses AES-GCM through Web Crypto; without it, plain JSON. Dropping encryption before launch therefore changes one module and the privacy claims, not the API or schema.
+The server treats expense, settlement, member and party details as opaque payloads in either case. One client module encodes and decodes them. With encryption it uses AES-GCM through Web Crypto; without it, plain JSON. Dropping encryption before launch therefore changes one module and the privacy claims, not the API or schema. **Decided: v1 keeps encryption.** Each payload is tied to its party, kind and ID, so the server cannot swap entries. It can still withhold changes or return old versions.
 
 The consequence is that the server cannot validate contents or calculate balances, so the client must validate everything it decodes.
 
@@ -50,7 +50,7 @@ The consequence is that the server cannot validate contents or calculate balance
 - Members can use any number of devices. A device is signed out after 90 days without opening the party, and can rejoin with the link. **[assumed: 90 days]**
 - Anyone in the party can see its devices, with the day each was last seen, and sign one out. A signed-out device can still rejoin if it has the link; only resetting the link prevents that.
 - Cookies are separate for each party, so the server cannot use them to link one device's parties together.
-- "Reset link" creates a new secret, re-encrypts the party and signs out all devices.
+- "Reset link" creates a new secret, re-encrypts the party and signs out all other devices. The new secret is kept on the device before it is sent, so a lost answer cannot lock everyone out.
 - If every copy of the link and key is lost, the data cannot be recovered. Say this when a party is created.
 
 ## Data model

@@ -4,9 +4,8 @@ import {
 } from '../money';
 
 /**
- * The only place that reads and writes payloads. The server stores them without
- * looking inside, so anything read here may be wrong or malicious and is checked.
- * Encryption will be added here.
+ * The only place that reads and writes what is inside payloads, once the vault has
+ * decrypted them. Anyone with the link can write anything, so all of it is checked.
  */
 
 export interface PartyInfo {

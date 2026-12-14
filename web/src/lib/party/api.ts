@@ -17,7 +17,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, token?: string, timeout = 20_000): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/parties${path}`, {
@@ -27,7 +27,7 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
         ...(token && { Authorization: `Bearer ${token}` }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (response.status === 204) return undefined as T;
     const result = await response.json();
@@ -39,6 +39,7 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
   }
 }
 
+type Sealed = Pick<RemoteEntry, 'id' | 'version' | 'payload'>;
 type NewMember = { id: string; payload?: string };
 
 export const api = {
@@ -47,6 +48,9 @@ export const api = {
   get: (party: string, token?: string) => request<Snapshot>('GET', `/${party}`, undefined, token),
   join: (party: string, token: string, member: NewMember) =>
     request<Snapshot>('POST', `/${party}/devices`, { member }, token),
+  /** Replaces the link's token and everything in the party, which must be complete and up to date. */
+  reset: (party: string, body: { token: string; party: Sealed; members: Sealed[]; records: Sealed[] }) =>
+    request<Snapshot>('POST', `/${party}/reset`, body, undefined, 120_000),
   leave: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
   saveParty: ({ id, ...body }: RemoteParty) => request<RemoteParty>('PUT', `/${id}`, body),
   saveMember: (party: string, member: RemoteEntry) =>
