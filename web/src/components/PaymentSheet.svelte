@@ -6,12 +6,13 @@
   import { clearsForPayment } from '../lib/money';
   import { ApiError, failureText } from '../lib/party/api';
   import type { SavedSettlement } from '../lib/party/codec';
-  import { differencesBetween, paymentFields } from '../lib/party/describe';
+  import { differencesBetween, paymentFields, shortDay } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
   import type { Party } from '../lib/party/party.svelte';
   import Conflict from './Conflict.svelte';
-  import DateAndNote from './DateAndNote.svelte';
+  import DateField from './DateField.svelte';
   import KindSwitch from './KindSwitch.svelte';
+  import NoteField from './NoteField.svelte';
   import PeoplePicker from './PeoplePicker.svelte';
   import Sheet from './Sheet.svelte';
   import SumField from './SumField.svelte';
@@ -150,6 +151,11 @@
         oncurrency={(currency, rate) => (draft = setCurrency(draft, currency, rate))}
         onrate={(rate) => (draft = { ...draft, rate })} />
 
+      <div class="heading">
+        <span>Date</span>
+        <DateField required label="Date" value={draft.date} text={shortDay(draft.date)} onpick={(date) => (draft = { ...draft, date })} />
+      </div>
+
       <div class="heading"><span>Paid by</span></div>
       <PeoplePicker folding members={people} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
       <div class="heading"><span>Paid to</span></div>
@@ -165,7 +171,7 @@
         </div>
       {/if}
 
-      <DateAndNote date={draft.date} notes={draft.notes} ondate={(date) => (draft = { ...draft, date })} onnotes={(notes) => (draft = { ...draft, notes })} />
+      <NoteField notes={draft.notes} onnotes={(notes) => (draft = { ...draft, notes })} />
 
       <div class="end">
         {#if repeated}<p class="centre">There is already a payment like this one on this day.</p>{/if}

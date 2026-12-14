@@ -10,14 +10,15 @@
   import { speed } from '../lib/motion';
   import { steady } from '../lib/form/steady';
   import { ApiError, failureText } from '../lib/party/api';
-  import { differencesBetween, expenseFields, joinNames, sharesOf } from '../lib/party/describe';
+  import { differencesBetween, expenseFields, joinNames, sharesOf, shortDay } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
   import type { Party } from '../lib/party/party.svelte';
   import KindSwitch from './KindSwitch.svelte';
   import AmountInput from './AmountInput.svelte';
   import Conflict from './Conflict.svelte';
-  import DateAndNote from './DateAndNote.svelte';
+  import DateField from './DateField.svelte';
   import Marble from './Marble.svelte';
+  import NoteField from './NoteField.svelte';
   import PeoplePicker from './PeoplePicker.svelte';
   import Segments from './Segments.svelte';
   import Sheet from './Sheet.svelte';
@@ -168,13 +169,11 @@
     return error ? amountProblem(error, currency) : '';
   }
 
-  const NOBODY = 'Who shared it?';
-  function itemProblem(index: number): string {
-    const bad = badField(`item:${index}`);
-    if (bad) return bad;
+  function unfinished(index: number): boolean {
+    if (badField(`item:${index}`)) return true;
     const codes = result.issues.flatMap((i) => ('item' in i && i.item === index ? [i.code] : []));
-    if (codes.includes('item-no-amount')) return 'How much was it?';
-    return codes.includes('item-nobody') ? NOBODY : '';
+    // The fields show well enough what is missing, and so does the save button.
+    return codes.includes('item-no-amount') || codes.includes('item-nobody');
   }
 
   function chooseMethod(method: Method) {
@@ -188,7 +187,7 @@
   /** The item whose people are being chosen. */
   let picking = $state(-1);
   const folded = (index: number) =>
-    draft.items.length >= LONG_BILL && index !== currentItem && !itemProblem(index);
+    draft.items.length >= LONG_BILL && index !== currentItem && !unfinished(index);
 
   function addItem() {
     draft = { ...draft, items: [...draft.items, blankItem()] };
@@ -213,6 +212,18 @@
     draft = removeItem(draft, index);
     picking = -1;
     currentItem = currentItem === index ? -1 : currentItem > index ? currentItem - 1 : currentItem;
+  }
+
+  /** Come back if they were removed by mistake. */
+  let removed: Pick<Draft, 'discount' | 'tax'> | undefined;
+  function addAdjustments() {
+    adjusting = true;
+    draft = { ...draft, ...removed };
+  }
+  function removeAdjustments() {
+    removed = { discount: draft.discount, tax: draft.tax };
+    adjusting = false;
+    draft = { ...draft, discount: null, tax: null };
   }
 
   function choosePayer(id: string) {
@@ -274,6 +285,8 @@
   {@render error(badField(kind))}
 {/snippet}
 
+{#snippet adjustButton()}<button type="button" class="chip" onclick={addAdjustments}>+ Tax or discount</button>{/snippet}
+
 {#snippet kinds()}<KindSwitch kind="expense" arriving={swapped} onswitch={() => onswitch?.(unsaved ? draft : null)} />{/snippet}
 
 <Sheet title={before ? 'Edit expense' : 'New expense'} heading={onswitch && kinds} {unsaved} {instant} {tint} onclose={discard}>
@@ -296,6 +309,11 @@
 
       <input class="title" placeholder="What was it for?" aria-label="What was it for?" maxlength="60" autocomplete="off"
         value={draft.title} oninput={(event) => (draft = { ...draft, title: event.currentTarget.value })} />
+
+      <div class="heading">
+        <span>Date</span>
+        <DateField required label="Date" value={draft.date} text={shortDay(draft.date)} onpick={(date) => (draft = { ...draft, date })} />
+      </div>
 
       <div class="heading">
         <span>Paid by</span>
@@ -385,8 +403,8 @@
                 placeholder={rest?.item === i ? amountText(rest.amount, currency) : '0'} onvalue={(amount) => (draft = setItem(draft, i, { amount }))} />
               <button type="button" class="remove" aria-label="Remove item {i + 1}" onclick={() => (dropItem(i))}>×</button>
             </div>
-            {#if itemProblem(i) && itemProblem(i) !== NOBODY}<p class="quiet-text">{itemProblem(i)}</p>{/if}
-            <PeoplePicker members={people} me={party.me} label="Item {i + 1} shared by" multiple folding empty={NOBODY} bind:open={() => picking === i, (open) => { currentItem = i; picking = open ? i : -1; }}
+            {@render error(badField(`item:${i}`))}
+            <PeoplePicker members={people} me={party.me} label="Item {i + 1} shared by" multiple folding empty="Who shared it?" bind:open={() => picking === i, (open) => { currentItem = i; picking = open ? i : -1; }}
               onall={() => shareItem(i, toggleAll(item.sharedBy.map((share) => share.member)))}
               selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => { currentItem = i; draft = toggleItemMember(draft, i, id); }} />
           </div>
@@ -408,6 +426,7 @@
 
       {#if adjusting}
         <div transition:slide={moving}>
+          <div class="heading"><span>Tax or discount</span><button type="button" class="chip" aria-label="Remove tax and discount" onclick={removeAdjustments}>Remove</button></div>
           {@render adjustment('discount', 'Discount')}
           {@render adjustment('tax', 'Tax or service')}
           {#if draft.discount?.text && draft.tax?.text}<p class="quiet-text">The discount comes off before tax.</p>{/if}
@@ -415,9 +434,7 @@
       {/if}
       {#each result.issues.filter((issue) => issue.code === 'invalid') as issue (issue)}{@render error(issue.code === 'invalid' ? issue.message : '')}{/each}
 
-      <DateAndNote date={draft.date} notes={draft.notes} ondate={(date) => (draft = { ...draft, date })} onnotes={(notes) => (draft = { ...draft, notes })}>
-        {#if !adjusting}<button type="button" class="chip" onclick={() => (adjusting = true)}>+ Tax or discount</button>{/if}
-      </DateAndNote>
+      <NoteField notes={draft.notes} onnotes={(notes) => (draft = { ...draft, notes })} more={adjusting ? undefined : adjustButton} />
 
       <div class="end">
         {#if repeated}<p class="centre">There is already an expense like this one on this day.</p>{/if}

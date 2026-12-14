@@ -9,6 +9,7 @@
   } from '../lib/money';
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { dayInText, dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
+  import { allowsExpense, allowsPayment, everything, partsOf } from '../lib/party/filter';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
   import { expiryOf, graphHidden, knownParties, lastLook, loadUnfinished, rememberGraph, rememberLook, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
   import { copy, share } from '../lib/party/share';
@@ -20,6 +21,7 @@
   import { dayOf, newestFirst, Party, today } from '../lib/party/party.svelte';
   import ActivitySheet from './ActivitySheet.svelte';
   import ExpenseSheet from './ExpenseSheet.svelte';
+  import FilterSheet from './FilterSheet.svelte';
   import Graph from './Graph.svelte';
   import Join from './Join.svelte';
   import Marble from './Marble.svelte';
@@ -62,8 +64,8 @@
   /** Shows the activity log, for everything or one expense or payment. */
   let log = $state.raw<{ record?: string } | null>(null);
   let query = $state('');
-  /** Leaves expenses out of the history. */
-  let onlyPayments = $state(false);
+  let filter = $state.raw(everything);
+  let filtering = $state(false);
   let toast = $state.raw<Message | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let graph = $state<Graph>();
@@ -130,16 +132,17 @@
     const text = [expense.title, expense.notes, total(expense), total(expense).replaceAll(',', ''), ...payers, ...items].join(' ');
     return has(text, words);
   };
-  const searching = $derived(query.trim() !== '');
+  const filters = $derived(partsOf(filter, name));
+  const searching = $derived(query.trim() !== '' || filters.length > 0);
   const items = $derived.by((): Item[] => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const expenses = party.expenses.filter((expense) => !onlyPayments &&
+    const expenses = party.expenses.filter((expense) => allowsExpense(filter, expense) &&
       (!focus || expense.payers.some((payer) => payer.member === focus) || peopleIn(expense).includes(focus)) &&
       matches(expense, words));
     const settlements = party.settlements.filter((settlement) => {
       const { payment, clears } = settlement;
       const paid = paidText(settlement, party.info.currency);
-      return (!focus || (payment ? [payment] : clears).some(involves)) &&
+      return allowsPayment(filter, settlement) && (!focus || (payment ? [payment] : clears).some(involves)) &&
         has(`payment ${settlementName(settlement)} ${settlement.notes ?? ''} ${paid} ${paid.replaceAll(',', '')}`, words);
     });
     const entry = <T extends { id: string; date: string; created: number }>({ id, date, created }: T) => ({ id, date, created });
@@ -324,7 +327,6 @@
     const position = (key: Tab) => tabs.findIndex(([other]) => other === key);
     direction = Math.sign(position(next) - position(tab));
     tab = next;
-    onlyPayments = false;
     open = openDebt = null;
     if (listBox) listBox.scrollTop = 0;
   }
@@ -378,7 +380,7 @@
   function saved(expense: SavedExpense, previous: SavedExpense | undefined) {
     sheet = null;
     query = '';
-    onlyPayments = false;
+    filter = everything;
     focus = open = null;
     tab = 'history';
     say(previous ? 'Changes saved' : 'Expense added', () =>
@@ -443,7 +445,7 @@
   function savedPayment(payment: SavedSettlement, previous: SavedSettlement | undefined) {
     sheet = null;
     query = '';
-    onlyPayments = false;
+    filter = everything;
     focus = open = null;
     tab = 'history';
     say(previous ? 'Payment changed' : 'Payment added', () =>
@@ -662,11 +664,18 @@
         {#if news.length && !newsRead && !focus && !searching}
           <button class="chip filter" onclick={() => { newsRead = true; log = {}; }} transition:slide={moving}>{news.length} {news.length === 1 ? 'change' : 'changes'} by others since you last looked</button>
         {/if}
-        {#if onlyPayments}
-          <button class="chip filter" aria-label="Show everything, not only payments" onclick={() => (onlyPayments = false)}>Only payments<i class="cross"></i></button>
+        {#if party.expenses.length + party.settlements.length > 5 || searching}
+          <div class="find">
+            <input type="search" placeholder="Search" aria-label="Search history" autocomplete="off" bind:value={query} />
+            <button class="chip" onclick={() => (filtering = true)}>Filter</button>
+          </div>
         {/if}
-        {#if !onlyPayments && party.expenses.length + party.settlements.length > 5 || searching}
-          <input class="search" type="search" placeholder="Search" aria-label="Search history" autocomplete="off" bind:value={query} />
+        {#if filters.length}
+          <div class="filters" transition:slide={moving}>
+            {#each filters as { text, without } (text)}
+              <button class="chip" aria-label="Stop filtering by: {text}" onclick={() => (filter = without)}>{text}<i class="cross"></i></button>
+            {/each}
+          </div>
         {/if}
         {#each items as { id: key, date, expense, settlement }, i (key)}
           <div class="item" class:first={date !== items[i - 1]?.date} transition:slide={moving} animate:flip={moving}>
@@ -718,13 +727,13 @@
             {/if}
           </div>
         {:else}
-          {#if alone && !searching && !focus && !onlyPayments}
+          {#if alone && !searching && !focus}
             <div class="empty start">
               <button class="primary" onclick={() => (managing = {})}>Invite people</button>
               <p class="dim">Or add your first expense with the plus button.</p>
             </div>
           {:else}
-            <p class="empty dim">{searching ? 'Nothing found.' : onlyPayments ? 'No payments yet.' : focus ? `Nothing with ${name(focus)} yet.` : 'Add your first expense with the plus button.'}</p>
+            <p class="empty dim">{searching ? 'Nothing found.' : focus ? `Nothing with ${name(focus)} yet.` : 'Add your first expense with the plus button.'}</p>
           {/if}
         {/each}
       {:else if tab === 'balances'}
@@ -782,7 +791,7 @@
           <div class="choices"><button class="chip" onclick={shareSummary}>Share summary</button></div>
         {/if}
         {#if party.settlements.length}
-          <button class="more past" onclick={() => { select('history'); onlyPayments = true; }}>See past payments</button>
+          <button class="more past" onclick={() => { select('history'); query = ''; filter = { ...everything, kind: 'payment' }; }}>See past payments</button>
         {/if}
       {/if}
       </div>{/key}
@@ -813,6 +822,7 @@
     <ManageSheet {party} tint={css(me)} exporting={managing.exporting} onclose={() => (managing = null)} onleave={onhome}
       onactivity={() => (log = {})} onswitch={() => { managing = null; focus = open = openDebt = null; switchingPerson = true; }} />
   {/if}
+  {#if filtering}<FilterSheet {party} {filter} count={items.length} tint={css(me)} onfilter={(next) => (filter = next)} onclose={() => (filtering = false)} />{/if}
   {#if log}<ActivitySheet {party} record={log.record} tint={css(me)} onclose={() => (log = null)} />{/if}
 {/if}
 
@@ -903,7 +913,12 @@
   .pay { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 6px -38px; padding: 8px 8px 8px 16px; border-radius: var(--box); background: var(--fill); color: var(--ink); }
   .pay span { overflow-wrap: anywhere; user-select: text; }
   .pay .chip { flex: none; background: var(--bg); }
-  .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: var(--pill); background: var(--fill); }
+  .find { display: flex; gap: 8px; margin-top: 8px; }
+  .find input { flex: 1; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--pill); background: var(--fill); }
+  .find .chip { flex: none; }
+  /* As many as fit on each line, which they fill. */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+  .filters .chip { flex: 1 0 auto; max-width: 100%; }
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
   .choices { margin-top: 10px; color: var(--ink); }

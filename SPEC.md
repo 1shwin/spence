@@ -18,7 +18,7 @@ This is primarily a learning project. When priorities conflict, the higher one w
 - Parties, members, joining by link or QR code
 - Removing members who are settled. They keep their name in past expenses and can be added back. If an edit later gives them a debt, they reappear until it is settled. Anyone removed while using the app chooses who they are again
 - Expenses: equal, amounts, shares, itemised; multiple payers; discount and tax
-- Edit, duplicate, undoable delete, notes, search, activity log
+- Edit, duplicate, undoable delete, notes, search and filters, activity log
 - Debt graph, per-person breakdown, settling plan, mark as paid, copyable settlement summary
 - Multiple currencies with party-set rates
 - Offline reading, adding expenses and payments offline, dark mode, export and import of the app's own format
@@ -147,6 +147,8 @@ Arrows move and merge; they never fade in or out:
 - A choice between a few options is one grey track with a marker that slides. Every other button is the same grey pill, apart from one main button per screen.
 - What can be undone happens straight away and offers Undo. What cannot asks first, with a red button. Red is used for nothing else that can be pressed.
 - The save button stays in reach, and says what is missing until the form can be saved.
+- The date comes right after what an expense was for, as every one needs it. What is optional, tax or discount and a note, is added with buttons at the end and can be removed again. Adding it back brings back what was typed.
+- History can be searched, and filtered by expense or payment, dates, who paid, and who shared an expense or received a payment. Choosing several people means any of them.
 - Anything that filters the list shows a button that clears it.
 - Buttons sit in the middle and are as wide as the page, or share its width. Only a button that acts on one row sits at the end of that row.
 - The home screen has two ways to begin, a new party or joining one, and below them the parties on this device. Each way has its own screen, which the back button closes.

@@ -38,6 +38,21 @@ test('a fixed tax shows its percentage', async ({ page }) => {
   await page.getByLabel('Tax or service type').selectOption('amount');
   await page.getByLabel('Tax or service', { exact: true }).fill('50');
   await expect(page.getByText('about 8.33%')).toBeVisible();
+
+  // Removing it takes it off the total, and adding it again brings it back.
+  await page.getByRole('button', { name: 'Remove tax and discount' }).click();
+  await expect(page.getByText('after tax')).toBeHidden();
+  await page.getByRole('button', { name: '+ Tax or discount' }).click();
+  await expect(page.getByText('₹650 after tax')).toBeVisible();
+
+  await page.getByRole('button', { name: '+ Note' }).click();
+  await page.getByLabel('Note', { exact: true }).fill('Table for ten');
+  await page.getByRole('button', { name: 'Remove note' }).click();
+  await expect(page.getByLabel('Note', { exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: /^Expense/ }).click();
+  await expect(page.getByText('Tax or service')).toBeVisible();
+  await expect(page.getByText('Table for ten')).toBeHidden();
 });
 
 test('a debt that rounds to nothing can be cleared', async ({ page, browser }) => {
@@ -129,7 +144,7 @@ test('filters can be seen and cleared', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'See past payments' }).click();
   await expect(page.getByRole('button', { name: 'Ben paid you' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Late payment fee' })).toBeHidden();
-  await page.getByRole('button', { name: 'Show everything, not only payments' }).click();
+  await page.getByRole('button', { name: 'Stop filtering by: Payments' }).click();
   await expect(page.getByRole('button', { name: 'Late payment fee' })).toBeVisible();
   await page.getByRole('button', { name: 'Show Ben' }).click();
   await page.getByRole('button', { name: 'Stop showing only Ben' }).click();
@@ -334,4 +349,38 @@ test('a form does not react to its own change while it is being saved', async ({
   await page.getByRole('button', { name: 'You paid Ben' }).click();
   await page.getByRole('button', { name: 'Duplicate' }).click();
   await expect(warnings).toContainText('There is already a payment like this one');
+});
+
+test('the history can be filtered', async ({ page, browser }) => {
+  const ben = await join(browser, await createParty(page), 'Ben');
+  await addExpense(ben, 'Taxi', '300');
+  await page.reload();
+  for (const title of ['Dinner', 'Boat', 'Lunch', 'Museum']) await addExpense(page, title, '1000');
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  await page.getByRole('button', { name: 'Mark as paid: Ben to you' }).click();
+  await page.getByRole('button', { name: 'History' }).click();
+  const taxi = page.getByRole('button', { name: /^Taxi/ });
+  const paid = page.getByRole('button', { name: 'Ben paid you' });
+  const boat = page.getByRole('button', { name: /^Boat/ });
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('group', { name: 'Paid by' }).getByRole('button', { name: 'Ben' }).click();
+  await page.getByRole('button', { name: 'Show 2 entries' }).click();
+  await expect(taxi).toBeVisible();
+  await expect(paid).toBeVisible();
+  await expect(boat).toBeHidden();
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('button', { name: 'Expenses', exact: true }).click();
+  await page.getByRole('button', { name: 'Show 1 entry' }).click();
+  await expect(paid).toBeHidden();
+  await page.getByRole('button', { name: 'Stop filtering by: Paid by Ben' }).click();
+  await expect(boat).toBeVisible();
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByLabel('Until').fill('2020-01-01');
+  await expect(page.getByRole('button', { name: 'Nothing found' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear all filters' }).click();
+  await page.getByRole('button', { name: 'Show 6 entries' }).click();
+  await expect(paid).toBeVisible();
 });
