@@ -100,11 +100,11 @@ Two views, clearly labelled:
 The plan always has as few payments as possible, for up to 15 people with something to settle. Larger groups get a quick estimate, which still has fewer payments than people.
 
 - **Chains:** if A owes B and B owes C, A can pay C.
-- **Swaps:** if A owes B and C owes D, A can pay D and C can pay B. Someone may therefore be asked to pay a person they do not owe. The row says "instead of B", and opening it shows what both people owe or are owed in total.
+- **Swaps:** if A owes B and C owes D, A can pay D and C can pay B. Someone may therefore be asked to pay a person they do not owe. Opening the row says so, and shows what both people owe or are owed in total.
 - Among equally short plans, payments that follow real debts are preferred, but the one with the fewest swaps is not searched for. Fewer payments matter more than explaining each one.
 - Recording one payment never changes the others. The plan is made from the expenses alone and keeps what is still unpaid. A new plan is made only when an expense changes, or a payment outside the plan means the old one no longer fits or is no longer the shortest.
 
-Debts that form a loop (A owes B, B owes C, C owes A) cancel out without a payment. The plan lists these separately, and confirming one records a settlement with no payment.
+Debts that form a loop (A owes B, B owes C, C owes A) cancel out without a payment, so nobody has to do anything about them. The payment that brings everyone to zero also clears any loops that are left. Once everyone's balance is zero, the party is settled.
 
 A payment of any other size clears the direct debt first, then chains, then swaps. Anything left over means the receiver now owes the payer.
 
@@ -139,7 +139,9 @@ Arrows move and merge; they never fade in or out:
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
 - The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
 - Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
-- Where several people can be chosen, each has a tick and the first button selects everyone. Who paid is one person until "Several" is chosen.
+- People are shown in full, over as many lines as they need. Where several can be chosen, each has a tick, and a button in the heading selects everyone. Who paid is one person until "Several people" is chosen.
+- Where space is short, as for each item on a bill, only the people already chosen are shown. Tapping them opens the rest.
+- The payment form offers the likely amounts and says what each one is: the payment suggested in Settle up, or only the debt between those two people.
 - Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls just enough to show all of it, so that the graph stays in view.
 - The tabs are a flat bar along the bottom edge, beside a taller plus button. The rest of the screen is for content.
 - A choice between a few options is one grey track with a marker that slides. Every other button is the same grey pill, apart from one main button per screen.
@@ -150,7 +152,7 @@ Arrows move and merge; they never fade in or out:
 - When a payment is smaller than the debt between the same two people, opening it says who covers the rest.
 - Panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.
 - You come first. Suggested payments between other people are collapsed into one line.
-- "Mark paid" is a button on each payment's row, with no need to open it. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
+- "Mark paid" is a button on each payment's row, with no need to open it. Opening the row also offers to record a different amount. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
 - The add button is in your own colour.
 - **No hidden gestures.** Every action has a visible button. Swiping was considered and left out: it has to be taught, clashes with scrolling and the iPhone's back swipe, and is easy to do by accident. It can be added later as a shortcut if buttons prove too slow.
 

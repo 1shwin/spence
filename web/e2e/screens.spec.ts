@@ -153,7 +153,7 @@ test('finished items on a long bill fold up, and open again', async ({ page }) =
     if (i > 1) await page.getByRole('button', { name: 'Add item' }).click();
     await page.getByLabel(`Item ${i} name`).fill(`Dish ${i}`);
     await page.getByLabel(`Item ${i} amount`).fill('100');
-    await page.getByRole('group', { name: `Item ${i} shared by` }).getByRole('button', { name: 'Everyone' }).click();
+    await page.getByRole('group', { name: `Item ${i} shared by` }).getByRole('button', { name: 'Select all' }).click();
   }
   // The one being worked on stays open even when it is finished.
   await expect(page.getByLabel('Item 4 name')).toBeVisible();
@@ -195,15 +195,15 @@ test('swapping who pays whom is labelled, and recorded', async ({ page }) => {
     await page.getByLabel('What was it for?').fill(title);
     await page.getByRole('group', { name: 'Paid by' }).getByRole('button', { name: payer }).click();
     const split = page.getByRole('group', { name: 'Split between' });
-    await split.getByRole('button', { name: 'Everyone' }).click();
+    await page.getByRole('button', { name: 'Clear all' }).click();
     await split.getByRole('button', { name: sharer }).click();
     await page.getByRole('button', { name: 'Add expense', exact: true }).click();
     await expect(page.getByRole('button', { name: title })).toBeVisible();
   }
   await page.getByRole('button', { name: 'Settle up' }).click();
   const mine = page.getByRole('button', { name: /^You pay Dan/ });
-  await expect(mine).toContainText('partly instead of Cleo');
   await mine.click();
+  await expect(page.getByText('Partly instead of paying Cleo, as this way there are fewer payments.')).toBeVisible();
   await expect(page.getByText('You owe ₹300 in total, and Dan is owed ₹300. This clears all of yours and all of Dan’s.')).toBeVisible();
   await page.screenshot({ path: 'test-results/swap.png' });
   await page.getByRole('button', { name: 'Mark as paid: You to Dan' }).click();

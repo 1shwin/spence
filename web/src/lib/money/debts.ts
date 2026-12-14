@@ -147,6 +147,9 @@ export function balances(debts: Debt[]): Map<MemberId, number> {
   return result;
 }
 
+/** Whether nobody owes anything overall. Debts that go round in a circle may be left, but cancel out. */
+export const isSettled = (debts: Debt[]): boolean => [...balances(debts).values()].every((amount) => amount === 0);
+
 /** Checks that the cleared debts have the same overall effect as the payment. */
 export function assertSettlement({ payment, clears }: Settlement): void {
   for (const debt of clears) {

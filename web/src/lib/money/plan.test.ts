@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  assertSettlement, balances, breakDownExpense, calculateDebts, clearsForPayment, expenseDebts, suggestPlan,
+  assertSettlement, balances, breakDownExpense, calculateDebts, clearsForPayment, expenseDebts, paymentRoutes, suggestPlan,
   type Debt, type Expense, type RoundingMode, type Settlement,
 } from '.';
 
@@ -83,6 +83,16 @@ describe('plan', () => {
     expect(plan.loops).toHaveLength(1);
   });
 
+  it('clears loops along with the last payment', () => {
+    const debts = [debt('a', 'b', 10), debt('b', 'c', 10), debt('c', 'a', 10), debt('d', 'a', 5)];
+    const { payments } = suggestPlan(debts, INR, 'off');
+    expect(payments).toMatchObject([{ from: 'd', to: 'a', amountCleared: 5, clears: debts }]);
+    expect(clearsForPayment(debts, 'd', 'a', 5)).toEqual(debts);
+    expect(clearsForPayment(debts, 'd', 'a', 4)).toEqual([debt('d', 'a', 4)]);
+    // The loop is not part of how the payment is explained.
+    expect(paymentRoutes(payments[0]!)).toEqual([{ people: ['d', 'a'], amount: 5 }]);
+  });
+
   it('rounds only the amount paid', () => {
     const { payments } = suggestPlan([debt('a', 'b', 33_50), debt('c', 'b', 33_49)], INR, 'suggested-payments');
     expect(payments).toMatchObject([
@@ -149,7 +159,6 @@ describe('for any set of expenses', () => {
       };
       let { debts, plan } = planNow();
       for (const d of debts) expect(total(d.sources.map((s) => s.amount))).toBe(d.amount);
-      settlements.push(...plan.loops.map((clears, i) => ({ id: `loop${i}`, payment: null, clears })));
 
       while (plan.payments.length) {
         // Together, the routes stand for every debt exactly once.
@@ -161,9 +170,8 @@ describe('for any set of expenses', () => {
             people.slice(1).forEach((to, i) => covered.set(`${people[i]}>${to}`, (covered.get(`${people[i]}>${to}`) ?? 0) + amount));
           }
         }
-        const real = calculateDebts(expenses, settlements, INR, rounding);
-        expect(covered).toEqual(new Map([...covered.keys()].map((key) => [key, real.find((d) => `${d.from}>${d.to}` === key)?.amount])));
-        expect(covered.size).toBe(real.length);
+        for (const d of plan.loops.flat()) covered.set(`${d.from}>${d.to}`, (covered.get(`${d.from}>${d.to}`) ?? 0) + d.amount);
+        expect(covered).toEqual(new Map(debts.map((d) => [`${d.from}>${d.to}`, d.amount])));
 
         const chosen = order.next().value! % plan.payments.length;
         const { clears, routes: _, ...payment } = plan.payments[chosen]!;
@@ -172,7 +180,6 @@ describe('for any set of expenses', () => {
         const others = brief(plan.payments.filter((_, i) => i !== chosen));
         ({ debts, plan } = planNow());
         expect(brief(plan.payments)).toEqual(others);
-        expect(plan.loops).toEqual([]);
       }
       expect(debts).toEqual([]);
     }));

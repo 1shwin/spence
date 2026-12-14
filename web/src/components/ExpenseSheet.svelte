@@ -17,7 +17,7 @@
   import Conflict from './Conflict.svelte';
   import DateAndNote from './DateAndNote.svelte';
   import Marble from './Marble.svelte';
-  import MemberStrip from './MemberStrip.svelte';
+  import PeoplePicker from './PeoplePicker.svelte';
   import Segments from './Segments.svelte';
   import Sheet from './Sheet.svelte';
   import SumField from './SumField.svelte';
@@ -70,14 +70,11 @@
   const money = (amount: number) => formatMoney(amount, currency);
   const symbol = $derived(symbolOf(currency));
   const nameOf = (id: string) => (id === party.me ? 'You' : party.member(id).name);
-  /** The button that selects everyone, or nobody if everyone is selected. */
-  const all = (selected: string[], choose: (ids: string[]) => void) => {
-    const pressed = ids.every((id) => selected.includes(id));
-    return {
-      name: 'Everyone', label: 'Everyone', symbol: 'All', pressed,
-      ontoggle: () => choose(pressed ? [] : [...new Set([...selected, ...ids])]),
-    };
-  };
+  /** Selects everyone, or nobody if everyone is selected already. */
+  const hasAll = (selected: string[]) => ids.every((id) => selected.includes(id));
+  const toggleAll = (selected: string[]) => (hasAll(selected) ? [] : [...new Set([...selected, ...ids])]);
+  /** In a large group, only who paid is shown until it is opened. */
+  const CROWD = 10;
   /** A fixed discount or tax as a percentage of what it applies to, such as "about 8.33%". */
   function percentOf(bill: Bill, kind: 'discount' | 'tax'): string {
     const base = kind === 'tax' ? bill.subtotal - bill.discount : bill.subtotal;
@@ -163,12 +160,13 @@
     return error ? amountProblem(error, currency) : '';
   }
 
+  const NOBODY = 'Who shared it?';
   function itemProblem(index: number): string {
     const bad = badField(`item:${index}`);
     if (bad) return bad;
     const codes = result.issues.flatMap((i) => ('item' in i && i.item === index ? [i.code] : []));
     if (codes.includes('item-no-amount')) return 'How much was it?';
-    return codes.includes('item-nobody') ? 'Who shared it?' : '';
+    return codes.includes('item-nobody') ? NOBODY : '';
   }
 
   function chooseMethod(method: Method) {
@@ -179,16 +177,33 @@
   /** Bills this long show finished items as one line, except the one being worked on. */
   const LONG_BILL = 4;
   let currentItem = $state(-1);
+  /** The item whose people are being chosen. */
+  let picking = $state(-1);
   const folded = (index: number) =>
     draft.items.length >= LONG_BILL && index !== currentItem && !itemProblem(index);
 
   function addItem() {
     draft = { ...draft, items: [...draft.items, blankItem()] };
-    currentItem = draft.items.length - 1;
+    currentItem = picking = draft.items.length - 1;
+  }
+
+  /** Moving on to another item closes the people of the last one. */
+  function workOn(index: number) {
+    if (currentItem === index) return;
+    currentItem = index;
+    picking = draft.items[index]!.sharedBy.length ? -1 : index;
+  }
+
+  function shareItem(index: number, chosen: string[]) {
+    const { sharedBy } = draft.items[index]!;
+    draft = setItem(draft, index, {
+      sharedBy: chosen.map((member) => sharedBy.find((share) => share.member === member) ?? { member, shares: 1 }),
+    });
   }
 
   function dropItem(index: number) {
     draft = removeItem(draft, index);
+    picking = -1;
     currentItem = currentItem === index ? -1 : currentItem > index ? currentItem - 1 : currentItem;
   }
 
@@ -276,12 +291,12 @@
 
       <div class="heading">
         <span>Paid by</span>
+        {#if people.length > 1}
+          <button type="button" class="chip" onclick={() => (several ? onePayer() : (several = true))}>{several ? 'One person' : 'Several people'}</button>
+        {/if}
       </div>
-      <MemberStrip members={people} me={party.me} label="Paid by" selected={draft.payers.map((payer) => payer.member)} ontoggle={choosePayer} multiple={several}
-        lead={people.length > 1 ? {
-          name: 'Several people', label: 'Several', symbol: '2+', pressed: several,
-          ontoggle: () => (several ? onePayer() : (several = true)),
-        } : undefined} />
+      <PeoplePicker members={people} me={party.me} label="Paid by" selected={draft.payers.map((payer) => payer.member)} ontoggle={choosePayer} multiple={several}
+        folding={people.length > CROWD} />
       {#if draft.payers.length > 1}
         <div transition:slide={moving}>
           {#each draft.payers as payer (payer.member)}
@@ -297,12 +312,14 @@
 
       <div class="heading">
         <span>Split{draft.method === 'itemised' ? '' : ` between ${party.isEveryone(draft.members) ? 'everyone' : draft.members.length || 'nobody'}${each}`}</span>
+        {#if draft.method !== 'itemised' && people.length > 1}
+          <button type="button" class="chip" onclick={() => (draft = { ...draft, members: toggleAll(draft.members) })}>{hasAll(draft.members) ? 'Clear all' : 'Select all'}</button>
+        {/if}
       </div>
       <Segments options={methods} value={draft.method} label="How to split" onchoose={chooseMethod} />
 
       {#if draft.method !== 'itemised'}
-        <MemberStrip members={people} me={party.me} label="Split between" selected={draft.members} multiple
-          lead={all(draft.members, (members) => (draft = { ...draft, members }))} ontoggle={(id) => (draft = toggleMember(draft, id))} />
+        <PeoplePicker members={people} me={party.me} label="Split between" selected={draft.members} multiple ontoggle={(id) => (draft = toggleMember(draft, id))} />
       {/if}
       {#if draft.method === 'shares' || draft.method === 'amounts'}
         <div>
@@ -346,13 +363,13 @@
           <div transition:slide={moving}>
           {#if folded(i)}
             {@const sharers = item.sharedBy.map((share) => share.member)}
-            <button type="button" class="line done" aria-expanded="false" transition:slide={moving} onclick={() => (currentItem = i)}>
+            <button type="button" class="line done" aria-expanded="false" transition:slide={moving} onclick={() => workOn(i)}>
               <span class="who">{item.name || 'Item'}<small>{party.isEveryone(sharers) ? 'Everyone' : joinNames(sharers.map(nameOf))}</small></span>
               <b>{symbol}{item.amount || amountText(rest?.item === i ? rest.amount : 0, currency)}</b>
               <i class="chevron"></i>
             </button>
           {:else}
-          <div class="item" transition:slide={moving} onfocusin={() => (currentItem = i)}>
+          <div class="item" transition:slide={moving} onfocusin={() => workOn(i)}>
             <div class="line">
               <input class="name" placeholder="Item" aria-label="Item {i + 1} name" maxlength="60" autocomplete="off" value={item.name}
                 oninput={(event) => (draft = setItem(draft, i, { name: event.currentTarget.value }))} />
@@ -360,11 +377,9 @@
                 placeholder={rest?.item === i ? amountText(rest.amount, currency) : '0'} onvalue={(amount) => (draft = setItem(draft, i, { amount }))} />
               <button type="button" class="remove" aria-label="Remove item {i + 1}" onclick={() => (dropItem(i))}>×</button>
             </div>
-            {#if itemProblem(i)}<p class="quiet-text">{itemProblem(i)}</p>{/if}
-            <MemberStrip members={people} me={party.me} size={34} label="Item {i + 1} shared by" multiple
-              lead={all(item.sharedBy.map((share) => share.member), (chosen) => (draft = setItem(draft, i, {
-                sharedBy: chosen.map((member) => item.sharedBy.find((share) => share.member === member) ?? { member, shares: 1 }),
-              })))}
+            {#if itemProblem(i) && itemProblem(i) !== NOBODY}<p class="quiet-text">{itemProblem(i)}</p>{/if}
+            <PeoplePicker members={people} me={party.me} label="Item {i + 1} shared by" multiple folding empty={NOBODY} bind:open={() => picking === i, (open) => { currentItem = i; picking = open ? i : -1; }}
+              onall={() => shareItem(i, toggleAll(item.sharedBy.map((share) => share.member)))}
               selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => { currentItem = i; draft = toggleItemMember(draft, i, id); }} />
           </div>
           {/if}
@@ -430,7 +445,7 @@
   .stepper button, .remove { width: 44px; height: 44px; flex: none; font-size: 22px; font-weight: 600; }
   .stepper output { min-width: 22px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
   .remove { margin-right: -12px; }
-  .item { display: grid; gap: 8px; }
+  .item { display: grid; gap: 4px; }
   .done { width: 100%; text-align: left; border-bottom: 1px solid var(--line); }
   .done small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
   .mismatch { display: grid; gap: 8px; }

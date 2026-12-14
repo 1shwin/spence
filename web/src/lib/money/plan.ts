@@ -1,6 +1,6 @@
 import type { MemberId } from './allocate';
 import { minorPerMajor, type Currency } from './currency';
-import { balances, compareDebts, type ClearedDebt, type Debt, type Payment } from './debts';
+import { balances, compareDebts, isSettled, type ClearedDebt, type Debt, type Payment } from './debts';
 import type { RoundingMode } from './expense';
 import { assertAmount, compareIds, MoneyError } from './number';
 
@@ -55,7 +55,8 @@ export function suggestPlan(debts: Debt[], currency: Currency, rounding: Roundin
       to,
       amountPaid: Math.floor(amount / unit) * unit + (2 * (amount % unit) >= unit ? unit : 0),
       amountCleared: amount,
-      clears: clearsForPayment(remaining, from, to, amount),
+      // The last payment also clears any loops, so that nothing is left behind.
+      clears: payments.length === 1 ? debts.map(({ from, to, amount }) => ({ from, to, amount })) : clearsForPayment(remaining, from, to, amount),
       routes: routes[i]!,
     })),
   };
@@ -217,6 +218,7 @@ export interface Route {
 /** Splits a payment into the chains of real debts it clears. */
 export function paymentRoutes(payment: { from: MemberId; to: MemberId; clears: Debt[] }): Route[] {
   const graph = new DebtGraph(payment.clears);
+  graph.removeLoops();
   const routes: Route[] = [];
   for (;;) {
     const chain = graph.widestChain(payment.from, (id) => (id === payment.to ? Infinity : 0));
@@ -266,6 +268,7 @@ class DebtGraph {
 
   /** Changes the debts as a payment would, and returns what that cleared. */
   pay(from: MemberId, to: MemberId, amount: number): ClearedDebt[] {
+    const all = this.debts();
     const cleared = new DebtGraph([]);
     const moved = new DebtGraph([]);
     const clear = (path: MemberId[], amount: number) => {
@@ -306,6 +309,8 @@ class DebtGraph {
       left -= size;
     }
     if (left > 0) cleared.change(from, to, left);
+    // With everyone settled, debts that go round in a circle are over too.
+    else if (isSettled(this.debts())) return all;
     return [...cleared.debts(), ...moved.debts().map((debt): ClearedDebt => ({ ...debt, moved: true }))];
   }
 

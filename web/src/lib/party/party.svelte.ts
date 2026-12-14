@@ -1,7 +1,7 @@
 import type { ReadyPayment } from '../form/payment';
 import type { SavedExpense } from '../form/draft';
 import {
-  balances, calculateDebts, clearsForPayment, suggestPlan, type ClearedDebt, type Debt, type MemberId, type Payment,
+  balances, calculateDebts, clearsForPayment, isSettled, suggestPlan, type ClearedDebt, type Debt, type MemberId, type Payment,
 } from '../money';
 import { api, ApiError, type Log, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
@@ -68,7 +68,9 @@ export class Party {
   deleted = $derived([...this.#entries.values()].filter((stored) => stored.deleted).map((stored) => stored.entry));
   /** The currency cannot change once amounts depend on it. */
   hasEntries = $derived(this.#entries.size + this.unreadable > 0);
-  debts = $derived(calculateDebts(this.expenses, this.settlements, this.info.currency, this.info.rounding));
+  #owed = $derived(calculateDebts(this.expenses, this.settlements, this.info.currency, this.info.rounding));
+  /** Who owes whom. None once everyone is even, as whatever is left only goes round in circles. */
+  debts = $derived(isSettled(this.#owed) ? [] : this.#owed);
   /** Before any payments, so that paying one person does not change the rest of the plan. */
   #unpaid = $derived(calculateDebts(this.expenses, [], this.info.currency, this.info.rounding));
   plan = $derived(suggestPlan(this.debts, this.info.currency, this.info.rounding, this.#unpaid));
@@ -332,7 +334,7 @@ export class Party {
   }
 
   /** Records a payment, or with null the cancelling of a loop of debts. */
-  async settle(payment: Payment | null, clears: ClearedDebt[]): Promise<string> {
+  async settle(payment: Payment, clears: ClearedDebt[]): Promise<string> {
     const settlement: SavedSettlement = { id: newId(), payment, clears, date: today(), created: Date.now() };
     await this.#save(settlement.id, { type: 'settlement', settlement }, false);
     return settlement.id;
@@ -377,7 +379,7 @@ export class Party {
 
   /** The debts as if a payment had never been made. */
   debtsWithout(paymentId: string | undefined): Debt[] {
-    if (!paymentId) return this.debts;
+    if (!paymentId) return this.#owed;
     const others = this.settlements.filter((settlement) => settlement.id !== paymentId);
     return calculateDebts(this.expenses, others, this.info.currency, this.info.rounding);
   }

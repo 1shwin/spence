@@ -327,6 +327,12 @@
     parked = { ...parked, [kind]: undefined };
   }
 
+  /** Records a payment between the same people, of an amount still to be typed. */
+  function payOther({ from, to }: PlannedPayment) {
+    const start = { id: newId(), created: Date.now(), date: today(), currency: party.info.currency };
+    sheet = { kind: 'payment', draft: { ...newPayment({ ...start, from }), to } };
+  }
+
   /** Swaps one panel for the other in place, keeping any expense being written. */
   async function swap(to: Entry['kind'], aside: typeof parked) {
     switching = true;
@@ -393,24 +399,22 @@
   /** Whether part of a payment goes to someone other than the person owed. */
   const isSwap = ({ people }: Route, to: string) => people.at(-1) !== to;
 
-  /** Who would have been paid without any swaps, such as "instead of Sam". */
-  function swapText({ to, routes }: PlannedPayment): string {
-    const swaps = routes.filter((route) => isSwap(route, to));
-    if (!swaps.length) return '';
-    const names = list([...new Set(swaps.map((route) => name(route.people.at(-1)!)))]);
-    return `${swaps.length < routes.length ? 'partly ' : ''}instead of ${names}`;
-  }
-
   /** Explains a swap by what it always comes down to: what each of the two owes or is owed overall. */
-  function totalsText({ from, to, amountCleared }: PlannedPayment): string {
+  function swapText({ from, to, amountCleared, routes }: PlannedPayment): string[] {
+    const swaps = routes.filter((route) => isSwap(route, to));
+    if (!swaps.length) return [];
+    const names = list([...new Set(swaps.map((route) => name(route.people.at(-1)!)))]);
     const [owed, due] = [-(party.balances.get(from) ?? 0), party.balances.get(to) ?? 0];
     const part = (total: number) => (amountCleared === total ? 'all' : 'part');
     const whose = (member: string) => (member === party.me ? 'yours' : `${name(member)}’s`);
-    return `${name(from, true)} ${from === party.me ? 'owe' : 'owes'} ${money(owed)} in total, and ${name(to)} ${to === party.me ? 'are' : 'is'} owed ${money(due)}. `
-      + `This clears ${part(owed)} of ${whose(from)} and ${part(due)} of ${whose(to)}. Swapping who pays whom takes fewer payments.`;
+    return [
+      `${swaps.length < routes.length ? 'Partly instead' : 'Instead'} of paying ${names}, as this way there are fewer payments.`,
+      `${name(from, true)} ${from === party.me ? 'owe' : 'owes'} ${money(owed)} in total, and ${name(to)} ${to === party.me ? 'are' : 'is'} owed ${money(due)}. `
+        + `This clears ${part(owed)} of ${whose(from)} and ${part(due)} of ${whose(to)}.`,
+    ];
   }
 
-  function settle(payment: Omit<PlannedPayment, 'clears' | 'routes'> | null, clears: ClearedDebt[], text: string) {
+  function settle(payment: Omit<PlannedPayment, 'clears' | 'routes'>, clears: ClearedDebt[], text: string) {
     open = null;
     const saving = party.settle(payment, clears);
     // Undo waits for the save, so it works however quickly it is tapped.
@@ -520,7 +524,7 @@
     <button class="row" aria-expanded={open === key} onclick={() => toggle(key)}>
       <Marble {...marble(payment.from === who ? payment.to : payment.from)} />
       {#if payment.amountPaid}
-        <span>{name(payment.from, true)} {payment.from === party.me ? 'pay' : 'pays'} {name(payment.to)}{#if swapText(payment)}<small>{swapText(payment)}</small>{/if}</span>
+        <span>{name(payment.from, true)} {payment.from === party.me ? 'pay' : 'pays'} {name(payment.to)}</span>
         <em>{money(payment.amountPaid)}</em>
       {:else}
         <span>{name(payment.from, true)} {payment.from === party.me ? 'owe' : 'owes'} {name(payment.to)}<small>too small to pay</small></span>
@@ -533,7 +537,7 @@
   </div>
   {#if open === key}
     <div class="info" transition:slide={moving} {@attach bringIntoView}>
-      {#if swapText(payment)}<p>{totalsText(payment)}</p>{:else}
+      {#each swapText(payment) as text (text)}<p>{text}</p>{:else}
       {#each payment.routes as route (route.people.join())}
         <p>
           <span>
@@ -542,8 +546,11 @@
           <span>{money(route.amount)}</span>
         </p>
       {/each}
-      {/if}
+      {/each}
       {#if restOfDebt(payment)}<p>{restOfDebt(payment)}</p>{/if}
+      {#if payment.amountPaid}
+        <div class="actions"><button class="chip" disabled={party.offline} onclick={() => payOther(payment)}>Record a different amount</button></div>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -713,15 +720,7 @@
             {/each}
           {/if}
         {/if}
-        {#if !focus}
-          {#each party.plan.loops as loop (loop.map((d) => d.from).join())}
-            <div class="split" transition:slide={moving}>
-              <p class="row loop">{list(loop.map((debt, i) => name(debt.from, i === 0)))} owe each other {money(loop[0]!.amount)} in a circle, so it cancels out.</p>
-              <button class="chip paid" disabled={party.offline} onclick={() => settle(null, loop, 'Debts cancelled out')}>Clear</button>
-            </div>
-          {/each}
-        {/if}
-        {#if !plan.mine.length && !plan.others.length && (focus || !party.plan.loops.length)}
+        {#if !plan.mine.length && !plan.others.length}
           <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'have' : 'has'} nothing to settle.` : 'Nobody owes anybody anything.'}</p>
         {/if}
         {#if party.plan.payments.some((p) => p.amountPaid)}
@@ -808,7 +807,7 @@
     .split button.row > :global(:first-child), .split button.row .chevron { grid-row: 1 / 3; }
   }
   .paid { flex: none; padding: 0 14px; }
-  .payment, .loop { color: var(--dim); }
+  .payment { color: var(--dim); }
   small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
   /* Lines between people, except beside an opened one, which has a background. */
   .person:not(.shown) + .person:not(.shown)::before { content: ''; position: absolute; inset: 0 8px auto; border-top: 1px solid var(--line); }
@@ -830,7 +829,6 @@
   .sources { padding: 0 24px 10px 38px; color: var(--dim); font-size: 15px; line-height: 1.4; }
   .sources p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
   .sources p span:last-child { flex: none; }
-  .loop { padding: 8px 0 8px 38px; line-height: 1.4; font-size: 15px; }
   .info { padding: 0 0 12px 38px; color: var(--dim); font-size: 15px; line-height: 1.4; }
   .info p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
   .info p span:last-child:not(:first-child) { flex: none; }

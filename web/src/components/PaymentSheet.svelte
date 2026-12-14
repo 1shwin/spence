@@ -11,7 +11,7 @@
   import Conflict from './Conflict.svelte';
   import DateAndNote from './DateAndNote.svelte';
   import KindSwitch from './KindSwitch.svelte';
-  import MemberStrip from './MemberStrip.svelte';
+  import PeoplePicker from './PeoplePicker.svelte';
   import Sheet from './Sheet.svelte';
   import SumField from './SumField.svelte';
 
@@ -52,14 +52,19 @@
   const unsaved = $derived(recovered || JSON.stringify(draft) !== initial);
   const name = (id: string, begin = false) => (id === party.me ? (begin ? 'You' : 'you') : party.member(id).name);
 
-  /** What the payment is likely to be. Offered as a button, never filled in. */
+  /** What the payment is likely to be. Offered as buttons, never filled in. */
   const likely = $derived.by(() => {
     const { from, to } = draft;
-    if (before || !from || !to) return null;
-    const planned = party.planned(from, to);
-    if (planned?.amountPaid) return { amount: planned.amountPaid, why: 'to settle up' };
-    const debt = party.debts.find((other) => other.from === from && other.to === to);
-    return debt ? { amount: debt.amount, why: `${name(from)} ${from === party.me ? 'owe' : 'owes'} ${name(to)}` } : null;
+    if (before || !from || !to) return [];
+    const planned = party.planned(from, to)?.amountPaid;
+    const debt = party.debts.find((other) => other.from === from && other.to === to)?.amount;
+    return [
+      ...(planned ? [{ amount: planned, title: 'To settle up', why: 'The payment suggested in Settle up' }] : []),
+      ...(debt && debt !== planned ? [{
+        amount: debt, title: `What ${name(from)} ${from === party.me ? 'owe' : 'owes'} ${name(to)}`,
+        why: planned ? 'Clears only this debt' : 'Clears only this debt. Settle up does not need it',
+      }] : []),
+    ];
   });
 
   /** Anything paid beyond what was owed is owed back, which is worth pointing out. */
@@ -139,15 +144,18 @@
         onrate={(rate) => (draft = { ...draft, rate })} />
 
       <div class="heading"><span>Paid by</span></div>
-      <MemberStrip members={people} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
+      <PeoplePicker folding members={people} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
       <div class="heading"><span>Paid to</span></div>
-      <MemberStrip members={people} me={party.me} label="Paid to" selected={[draft.to]} ontoggle={(id) => (draft = setPerson(draft, 'to', id))} />
-      {#if likely && foreign}
-        <p class="centre">{formatMoney(likely.amount, info.currency)} {likely.why}</p>
-      {:else if likely && !draft.amount}
-        <button type="button" class="chip likely" onclick={() => (draft = { ...draft, amount: amountText(likely.amount, info.currency) })}>
-          Use {formatMoney(likely.amount, info.currency)}, {likely.why}
-        </button>
+      <PeoplePicker folding members={people} me={party.me} label="Paid to" selected={[draft.to]} ontoggle={(id) => (draft = setPerson(draft, 'to', id))} />
+      {#if likely.length && (foreign || !draft.amount)}
+        <div class="likely">
+          {#each likely as { amount, title, why } (title)}
+            <!-- In another currency these only say what is owed. -->
+            <button type="button" disabled={foreign} onclick={() => (draft = { ...draft, amount: amountText(amount, info.currency) })}>
+              <span>{title}<small>{why}</small></span><b>{formatMoney(amount, info.currency)}</b>
+            </button>
+          {/each}
+        </div>
       {/if}
 
       <DateAndNote date={draft.date} notes={draft.notes} ondate={(date) => (draft = { ...draft, date })} onnotes={(notes) => (draft = { ...draft, notes })} />
@@ -166,5 +174,12 @@
 </Sheet>
 
 <style>
-  .likely { align-self: center; }
+  .likely { display: grid; gap: 8px; }
+  .likely button {
+    min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px;
+    border-radius: var(--box); background: var(--fill); text-align: left; font-weight: 600; line-height: 1.3;
+  }
+  .likely button:disabled { opacity: 1; }
+  .likely b { flex: none; font-variant-numeric: tabular-nums; }
+  small { display: block; color: var(--dim); font-size: 14px; font-weight: 400; }
 </style>
