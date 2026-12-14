@@ -28,7 +28,7 @@
   function say(next: Message) {
     clearTimeout(timer);
     message = next;
-    timer = setTimeout(() => (message = null), next.run ? 10_000 : 5_000);
+    timer = setTimeout(() => (message = null), next.run ? 6_000 : 5_000);
   }
 
   const activity = $derived(

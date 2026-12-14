@@ -38,7 +38,7 @@
   function say(text: string, undo?: () => unknown) {
     clearTimeout(timer);
     message = text ? { text, ...(undo && { action: 'Undo', run: undo }) } : null;
-    timer = setTimeout(() => (message = null), undo ? 10_000 : 5_000);
+    timer = setTimeout(() => (message = null), undo ? 6_000 : 5_000);
   }
   const moving = $derived({ duration: speed('normal') });
   let settingsUnsaved = $state(false);

@@ -1,36 +1,41 @@
 <script lang="ts">
   import { prefersReducedMotion } from 'svelte/motion';
-  import { Graph, type Scene } from '../lib/graph/graph';
+  import { Graph, ROW, type Scene } from '../lib/graph/graph';
   import type { PlannedPayment } from '../lib/money';
   import { colourOf, css, textOn, type RGB } from '../lib/party/colours';
   import type { Member } from '../lib/party/party.svelte';
 
-  let { people, scene, focus, onfocus }: {
+  let { people, scene, focus, scrolled, onfocus }: {
     people: Member[];
     scene: Omit<Scene, 'people'>;
     focus: string | null;
+    /** How far the list has scrolled, which shrinks the graph by as much. */
+    scrolled: number;
     onfocus: (id: string) => void;
   } = $props();
 
   let canvas: HTMLCanvasElement;
   let box: HTMLDivElement;
+  let stage: HTMLDivElement;
   let graph = $state.raw<Graph>();
 
   const radius = $derived(26 * Math.sqrt(4 / Math.max(4, people.length)));
 
   export const pay = (payment: PlannedPayment) => graph?.pay(payment);
+  export const glide = () => graph?.glide();
   export const bump = (id: string) => graph?.bump(id);
 
   $effect(() => {
     const created = new Graph(canvas, () => box.querySelectorAll<HTMLElement>('.marble'));
-    const observer = new ResizeObserver(() => created.resize(box.clientWidth, box.clientHeight));
+    const resize = () => created.resize(box.clientWidth, box.clientHeight, stage.clientHeight);
+    const observer = new ResizeObserver(resize);
     const dark = matchMedia('(prefers-color-scheme: dark)');
     const theme = () => {
       created.quiet = (dark.matches ? [57, 53, 61] : [222, 219, 225]) as RGB;
       created.bump('');
     };
     theme();
-    created.resize(box.clientWidth, box.clientHeight);
+    resize();
     observer.observe(box);
     dark.addEventListener('change', theme);
     graph = created;
@@ -48,7 +53,8 @@
   });
 </script>
 
-<div class="graph" bind:this={box}>
+<div class="stage" bind:this={stage} style:--row="{ROW}px">
+<div class="graph" bind:this={box} style:height="calc(100% - {Math.max(0, scrolled)}px)">
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
   {#each people as person, i (person.id)}
     {@const rgb = colourOf(person.colour)}
@@ -66,9 +72,13 @@
     >
   {/each}
 </div>
+</div>
 
 <style>
-  .graph { position: relative; flex: none; height: clamp(180px, 36vh, 262px); margin: 0 -8px; }
+  /* Scrolls away with the list until only a row is left. The graph inside shrinks to
+     fit what can still be seen, so the list itself never jumps. */
+  .stage { --full: clamp(180px, 36vh, 262px); position: sticky; z-index: 2; top: calc(var(--row) - var(--full)); height: var(--full); margin: 0 -8px; pointer-events: none; }
+  .graph { position: absolute; inset: auto 0 0; min-height: var(--row); background: var(--bg); pointer-events: auto; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .marble {
     position: absolute; top: 0; left: 0; display: grid; place-items: center; border-radius: 50%;

@@ -4,6 +4,7 @@
   import { expiryOf, knownParties, readLink } from '../lib/party/device';
   import { Party } from '../lib/party/party.svelte';
   import { dayName } from '../lib/party/describe';
+  import { formatMoney } from '../lib/form/amount';
   import Import from './Import.svelte';
   import Privacy from './Privacy.svelte';
   import { InsecureError } from '../lib/party/vault';
@@ -81,6 +82,10 @@
         {@const expiry = expiryOf(party)}
         <button onclick={() => onopen(party)}>
           {party.name}
+          {#if party.balance && party.opened}
+            {@const { amount, currency } = party.balance}
+            <small>{amount ? `You ${amount > 0 ? 'are owed' : 'owe'} ${formatMoney(Math.abs(amount), currency)}` : 'You are settled'}, as of {dayName(party.opened).replace('Today', 'today')}</small>
+          {/if}
           {#if expiry}<small>{expiry.passed ? 'May have been deleted, as it was not used for a long time.' : `May be deleted on ${dayName(expiry.date)}. Open it to keep it.`}</small>{/if}
         </button>
       {/each}

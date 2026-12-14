@@ -1,5 +1,6 @@
 import type { Draft, SavedExpense } from '../form/draft';
 import type { PaymentDraft } from '../form/payment';
+import type { Currency } from '../money';
 import type { SavedSettlement } from './codec';
 
 /** Parties opened on this device. Losing this only means opening the link again. */
@@ -11,6 +12,8 @@ export interface KnownParty {
   opened?: string;
   /** How many days without use it is kept. */
   keep?: number;
+  /** What its person was owed, or owed if negative, when this device last had it open. */
+  balance?: { amount: number; currency: Currency };
 }
 
 const WARNING_DAYS = 14;
@@ -48,8 +51,16 @@ function save(parties: KnownParty[]): void {
   }
 }
 
-export const rememberParty = (party: KnownParty) =>
-  save([party, ...knownParties().filter((known) => known.id !== party.id)]);
+/** Moves a party to the top of the list, keeping whatever else is known about it. */
+export function rememberParty(party: KnownParty): void {
+  const known = knownParties();
+  save([{ ...known.find(({ id }) => id === party.id), ...party }, ...known.filter(({ id }) => id !== party.id)]);
+}
+
+export function rememberBalance(id: string, amount: number, currency: Currency): void {
+  save(knownParties().map((party) => (party.id === id ? { ...party, balance: { amount, currency } } : party)));
+}
+
 export function forgetParty(id: string): void {
   save(knownParties().filter((known) => known.id !== id));
   saveUnfinished(id, 'expense');

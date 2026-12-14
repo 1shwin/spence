@@ -1,23 +1,36 @@
 <script lang="ts">
-  /** Text whose digits roll like a counter when it changes. */
+  import { cubicOut } from 'svelte/easing';
+  import { speed } from '../lib/motion';
+  import { places } from '../lib/places';
+
+  /** An amount whose digits roll like a counter when it changes. */
   let { text }: { text: string } = $props();
-  // Counting from the end keeps the units in place when digits are added.
-  const characters = $derived([...text].map((char, i, all) => ({ char, key: `${all.length - i}${/\d/.test(char)}` })));
+
+  /** Opens or closes the space for a character, so that the others slide instead of jumping. */
+  function widen(element: Element) {
+    const width = parseFloat(getComputedStyle(element).width);
+    return {
+      duration: speed('normal') * 2, easing: cubicOut,
+      css: (t: number) => `width: ${t * width}px; opacity: ${t}`,
+    };
+  }
 </script>
 
 <span class="roll" role="img" aria-label={text}>
-  {#each characters as { char, key } (key)}
-    {#if /\d/.test(char)}
-      <span class="digit"><span style:transform="translateY({-1.1 * Number(char)}em)">
-        {#each '0123456789' as digit (digit)}<b>{digit}</b>{/each}
-      </span></span>
-    {:else}<span>{char}</span>{/if}
+  {#each places(text) as { char, key } (key)}
+    <span class="place" transition:widen>
+      {#if /\d/.test(char)}
+        <span class="digits" style:transform="translateY({-1.1 * Number(char)}em)">
+          {#each '0123456789' as digit (digit)}<b>{digit}</b>{/each}
+        </span>
+      {:else}{char}{/if}
+    </span>
   {/each}
 </span>
 
 <style>
   .roll { display: flex; height: 1.1em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  .digit { height: 1.1em; overflow: hidden; }
-  .digit > span { display: block; transition: transform calc(var(--normal) * 2) var(--out); }
+  .place { flex: none; height: 1.1em; overflow: hidden; white-space: pre; }
+  .digits { display: block; transition: transform calc(var(--normal) * 2) var(--out); }
   b { display: block; height: 1.1em; font-weight: inherit; }
 </style>

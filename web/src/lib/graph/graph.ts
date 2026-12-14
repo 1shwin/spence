@@ -41,6 +41,9 @@ interface Leaving { from: MemberId; to: MemberId; path: string[]; width: number;
 
 interface Mark { dim: number; width: number; colour: RGB; line: Point[]; head: number; coin: Point | null }
 
+/** How tall the graph is once it has shrunk to a row of marbles. */
+export const ROW = 60;
+
 export const arrowKey = (from: MemberId, to: MemberId) => `${from}>${to}`;
 const ends = (key: string) => key.split('>') as [MemberId, MemberId];
 const mixColour = (a: RGB, b: RGB, t: number) => a.map((v, i) => mix(v, b[i]!, clamp(t))) as RGB;
@@ -64,6 +67,12 @@ export class Graph {
   #frame = 0;
   #last = 0;
   #paid: PlannedPayment | null = null;
+  /** 1 at full height, and 0 as a row of marbles. */
+  #open = 1;
+  /** Lets the next change of size move on springs instead of at once. */
+  #glide = false;
+  /** Seconds since the last debt was cleared, while that is being celebrated. */
+  #party: number | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -74,16 +83,28 @@ export class Graph {
     cancelAnimationFrame(this.#frame);
   }
 
-  resize(width: number, height: number): void {
+  /** `full` is the height before any shrinking. */
+  resize(width: number, height: number, full: number): void {
     if (!width || (width === this.#width && height === this.#height)) return;
     this.#width = width;
     this.#height = height;
+    this.#open = clamp((height - ROW) / Math.max(1, full - ROW));
     this.#layout();
-    for (const { x, y } of this.#people.values()) {
-      x.jump(x.target);
-      y.jump(y.target);
+    if (!this.#glide) {
+      for (const { x, y } of this.#people.values()) {
+        x.jump(x.target);
+        y.jump(y.target);
+      }
     }
+    this.#glide = false;
+    // Now rather than in the next frame, so that it keeps up with the finger.
+    if (this.#scene) this.#draw();
     this.#start();
+  }
+
+  /** Call just before growing back all at once, as when the tab changes. */
+  glide(): void {
+    this.#glide = !this.reducedMotion;
   }
 
   /** Call just before the scene without this payment, so that marbles carry it. */
@@ -99,6 +120,7 @@ export class Graph {
 
   show(scene: Scene): void {
     const first = !this.#scene;
+    const cleared = Boolean(this.#scene?.debts.length) && !scene.debts.length;
     this.#scene = scene;
     this.radius = 26 * Math.sqrt(4 / Math.max(4, scene.people.length));
     this.#layout();
@@ -125,6 +147,8 @@ export class Graph {
     }
     this.#emphasise(scene);
     if (first) for (const spring of this.#springs()) spring.jump(spring.target);
+    if (scene.debts.length) this.#party = null;
+    else if (cleared && !this.reducedMotion && scene.people.length > 1) this.#party = 0;
     this.#start();
   }
 
@@ -174,10 +198,14 @@ export class Graph {
     const settled = !scene.debts.length;
     // When nobody owes anything, everyone gathers in the middle.
     const ring = Math.max((count * 2.35 * this.radius) / (2 * Math.PI), count > 1 ? this.radius * 1.45 : 0);
+    // In a row, people keep their order from left to right, so that nobody crosses.
+    const slot = Math.min(this.#width / count, this.radius * 2.6);
+    const angleOf = (i: number) => Math.PI / 2 + (i / count) * Math.PI * 2;
+    const order = scene.people.map((_, i) => i).sort((a, b) => Math.round((Math.cos(angleOf(a)) - Math.cos(angleOf(b))) * 1e6) || a - b);
     const ids = new Set(scene.people.map((person) => person.id));
     for (const id of this.#people.keys()) if (!ids.has(id)) this.#people.delete(id);
     scene.people.forEach(({ id, colour }, i) => {
-      const angle = Math.PI / 2 + (i / count) * Math.PI * 2;
+      const angle = angleOf(i);
       let person = this.#people.get(id);
       if (!person) {
         const [x, y] = this.#centre;
@@ -185,8 +213,11 @@ export class Graph {
         this.#people.set(id, person);
       }
       person.colour = colour;
-      person.x.target = this.#width / 2 + Math.cos(angle) * (settled ? ring : this.#width / 2 - 34);
-      person.y.target = this.#height / 2 + Math.sin(angle) * (settled ? ring : this.#height / 2 - 36);
+      const room = Math.max(0, this.#height / 2 - 36);
+      person.x.target = this.#width / 2 + mix(
+        (order.indexOf(i) - (count - 1) / 2) * slot, Math.cos(angle) * (settled ? ring : this.#width / 2 - 34), this.#open,
+      );
+      person.y.target = this.#height / 2 + Math.sin(angle) * (settled ? Math.min(ring, room) : room);
     });
   }
 
@@ -253,9 +284,40 @@ export class Graph {
       const payee = this.#people.get(arrow.to);
       if (arrow.coin && payee) payee.scale.velocity += 6;
     }
+    if (this.#party !== null && !this.#leaving.size) this.#celebrate(seconds);
     this.#draw();
-    const busy = this.#leaving.size > 0 || [...this.#springs()].some((spring) => !spring.resting);
+    const busy = this.#leaving.size > 0 || this.#party !== null || [...this.#springs()].some((spring) => !spring.resting);
     this.#frame = busy ? requestAnimationFrame((next) => this.#tick(next)) : 0;
+  }
+
+  /** Once everyone has gathered, they hop in turn. The sparks are drawn with the rest. */
+  #celebrate(seconds: number): void {
+    const before = this.#party!;
+    const now = before + seconds;
+    const people = [...this.#people.values()];
+    people.forEach((person, i) => {
+      const at = GATHER + (i / people.length) * 0.3;
+      if (before < at && now >= at) person.scale.velocity += 7;
+    });
+    this.#party = now < GATHER + SPARKS ? now : null;
+  }
+
+  #sparks(context: CanvasRenderingContext2D): void {
+    const t = ((this.#party ?? 0) - GATHER) / SPARKS;
+    if (t <= 0) return;
+    const colours = [...this.#people.values()].map((person) => person.colour);
+    const count = Math.max(18, colours.length * 3);
+    const [x, y] = this.#centre;
+    for (let i = 0; i < count; i++) {
+      // A little unevenly spaced, but the same every time.
+      const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.12;
+      const reach = mix(0.35, 0.75 + (i % 4) * 0.09, 1 - (1 - t) ** 3);
+      context.fillStyle = css(colours[i % colours.length]!);
+      context.beginPath();
+      context.arc(x + Math.cos(angle) * reach * this.#width * 0.42, y + Math.sin(angle) * reach * this.#height * 0.5,
+        (5 + (i % 3) * 1.5) * (1 - t * t), 0, Math.PI * 2);
+      context.fill();
+    }
   }
 
   #draw(): void {
@@ -271,18 +333,20 @@ export class Graph {
     context.clearRect(0, 0, this.#width, this.#height);
     context.lineCap = context.lineJoin = 'round';
 
+    this.#sparks(context);
     const marks = [...this.#strands, ...this.#leaving]
       .flatMap((strand) => strand.path.map((_, i) => this.#mark(strand, i)))
       .filter((mark) => mark !== null)
       .sort((a, b) => b.dim - a.dim);
     for (const mark of marks) paint(context, mark, this.radius);
 
+    const small = Math.min(0.85, this.#width / (this.#people.size || 1) / (this.radius * 2.3));
     for (const element of this.marbles()) {
       const person = this.#people.get(element.dataset.id ?? '');
       if (!person) continue;
       const { x, y, scale: size } = person;
       element.style.transform =
-        `translate(${x.value - this.radius}px, ${y.value - this.radius}px) scale(${Math.max(0.05, size.value)})`;
+        `translate(${x.value - this.radius}px, ${y.value - this.radius}px) scale(${Math.max(0.05, size.value * mix(small, 1, this.#open))})`;
     }
   }
 
@@ -337,10 +401,13 @@ export class Graph {
       dim = debt!.dim.value;
       shown = debt!.grown.value;
     }
+    // Arrows thin out to nothing as the graph shrinks to a row.
+    const room = clamp((this.#open - 0.15) / 0.6);
+    width *= room;
     if (width < 0.15 || shown < 0.02) return null;
 
     const size = this.radius / 26;
-    const head = (loop ? 1 - m : mix(1, +last, m)) * (width * 0.9 + 3.5 * size) * 1.35;
+    const head = (loop ? 1 - m : mix(1, +last, m)) * (width * 0.9 + 3.5 * size * room) * 1.35;
     const gap = this.radius + 4 * size + 2;
     const length = lengthOf(line);
     const from0 = Math.max(gap * mix(1, +(i === 0), m), gone * length);
@@ -360,6 +427,10 @@ export class Graph {
     return person ? [person.x.value, person.y.value] : null;
   }
 }
+
+/** Seconds for everyone to gather, and for the sparks after that. */
+const GATHER = 0.4;
+const SPARKS = 0.8;
 
 const steps = (route: Route) => route.people.slice(1).map((to, i) => arrowKey(route.people[i]!, to));
 

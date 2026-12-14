@@ -21,7 +21,7 @@ test('the log shows who changed what, and an earlier version can be restored', a
   await page.getByRole('button', { name: 'Restore the version before this' }).click();
   await expect(page.getByRole('button', { name: 'You changed Dinner' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByRole('button', { name: 'Dinner ₹1,000', exact: false })).toContainText('₹1,000');
+  await expect(page.getByRole('button', { name: 'Dinner' })).toContainText('₹1,000');
 
   // The same log, from the server.
   await page.reload();

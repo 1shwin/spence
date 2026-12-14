@@ -10,10 +10,10 @@
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
-  import { expiryOf, knownParties, loadUnfinished, partyPath, type Unfinished } from '../lib/party/device';
+  import { expiryOf, knownParties, loadUnfinished, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
   import { share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
-  import { arrowKey, type Scene } from '../lib/graph/graph';
+  import { arrowKey, ROW, type Scene } from '../lib/graph/graph';
   import { failureText } from '../lib/party/api';
   import { colourOf, css, textOn } from '../lib/party/colours';
   import { newId } from '../lib/party/ids';
@@ -68,6 +68,7 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let graph = $state<Graph>();
   let listBox = $state<HTMLDivElement>();
+  let scrolled = $state(0);
 
   const lastUpdated = $derived.by(() => {
     const at = new Date(party.updated);
@@ -79,6 +80,10 @@
   const alone = $derived(party.members.length < 2);
   const balance = $derived(party.balances.get(who) ?? 0);
   const money = (amount: number) => formatMoney(amount, party.info.currency);
+  // Kept for the list of parties.
+  $effect(() => {
+    if (party.status === 'ready' && !party.offline) rememberBalance(party.id, party.balances.get(party.me) ?? 0, party.info.currency);
+  });
   const me = $derived(colourOf(party.member(party.me).colour));
   const ordered = $derived([
     ...party.members.filter((member) => member.id === party.me),
@@ -205,7 +210,7 @@
   function offer(text: string, action?: string, run?: () => unknown) {
     clearTimeout(toastTimer);
     toast = { text, ...(action && run && { action, run }) };
-    toastTimer = setTimeout(() => (toast = null), run ? 10_000 : 5_000);
+    toastTimer = setTimeout(() => (toast = null), action === 'Undo' ? 6_000 : run ? 10_000 : 5_000);
   }
 
   // Bring back an expense that was being written when the app closed.
@@ -254,8 +259,11 @@
     else toggle(`person:${member}`);
   }
 
-  /** Scrolls an opened row to the top as it expands, below the pinned name if there is one. */
-  function bringToTop(details: HTMLElement) {
+  /**
+   * Scrolls just enough to show all of an opened row as it expands. Going any further
+   * would shrink the graph, which is showing what the row is about.
+   */
+  function bringIntoView(details: HTMLElement) {
     const row = details.previousElementSibling!;
     const person = details.closest('.person');
     const isPerson = person === details.parentElement && details.classList.contains('debts');
@@ -268,8 +276,10 @@
     // Other rows may be closing at the same time, so aim again on every frame.
     function step(now: number) {
       if (!listBox) return;
-      const top = listBox.getBoundingClientRect().top + (pinned?.getBoundingClientRect().height ?? 0);
-      const distance = target.getBoundingClientRect().top - top;
+      const box = listBox.getBoundingClientRect();
+      const above = target.getBoundingClientRect().top - box.top - ROW - (pinned?.getBoundingClientRect().height ?? 0);
+      const below = details.getBoundingClientRect().bottom - box.bottom + 84;
+      const distance = Math.min(above, Math.max(0, below));
       const left = end - last;
       listBox.scrollTop += left > 0 && now < end ? distance * Math.max(0, (now - last) / left) : distance;
       last = now;
@@ -293,6 +303,7 @@
     tab = next;
     onlyPayments = false;
     open = openDebt = null;
+    graph?.glide();
     if (listBox) listBox.scrollTop = 0;
   }
   function look(member: string) {
@@ -417,7 +428,7 @@
     <i class="chevron"></i>
   </button>
   {#if shown}
-    <div class="sources" transition:slide={moving} {@attach bringToTop}>
+    <div class="sources" transition:slide={moving} {@attach bringIntoView}>
       {#each debt.sources as source (source.recordId)}
         <p>
           <span>
@@ -452,7 +463,7 @@
     <i class="chevron"></i>
   </button>
   {#if open === settlement.id}
-    <div class="info" transition:slide={moving} {@attach bringToTop}>
+    <div class="info" transition:slide={moving} {@attach bringIntoView}>
       {#if !payment}
         <p>{list(settlement.clears.map((debt, i) => name(debt.from, i === 0)))} owed each other {money(settlement.clears[0]!.amount)} in a circle.</p>
       {:else if routes.some((route) => route.people.length > 2)}
@@ -492,7 +503,7 @@
       aria-label="{payment.amountPaid ? 'Mark as paid' : 'Clear'}: {name(payment.from, true)} to {name(payment.to)}">{payment.amountPaid ? 'Mark paid' : 'Clear'}</button>
   </div>
   {#if open === key}
-    <div class="info" transition:slide={moving} {@attach bringToTop}>
+    <div class="info" transition:slide={moving} {@attach bringIntoView}>
       {#each paymentRoutes(payment) as route (route.people.join())}
         <p>
           <span>
@@ -551,15 +562,14 @@
         {balance < 0 ? (who === party.me ? 'owe' : 'owes')
           : `${who === party.me ? 'are' : 'is'} ${balance > 0 ? 'owed' : party.debts.some(involves) ? 'even' : 'settled'}`}
       </span>
-      <div class="big"><Roll text={money(Math.abs(balance))} /></div>
+      <div class="big"><Roll text={(balance > 0 ? '+' : '') + money(balance)} /></div>
       </div>
       {#if focus}
         <button class="chip" aria-label="Stop showing only {name(focus)}" onclick={() => look(focus!)} transition:scale={{ start: 0.6, duration: speed('normal') }}>{name(focus, true)}<i class="cross"></i></button>
       {/if}
     </div>
-    <Graph bind:this={graph} people={ordered} {scene} {focus} onfocus={look} />
-
-    <div class="list" bind:this={listBox}>
+    <div class="list" bind:this={listBox} onscroll={() => (scrolled = listBox!.scrollTop)} style:--row="{ROW}px">
+      <Graph bind:this={graph} people={ordered} {scene} {focus} {scrolled} onfocus={look} />
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
@@ -575,16 +585,17 @@
           <div class="item" class:first={date !== items[i - 1]?.date} transition:slide={moving} animate:flip={moving}>
             {#if date !== items[i - 1]?.date}<h3>{dayName(date)}</h3>{/if}
             {#if settlement}{@render settlementRow(settlement)}{:else if expense}
+              {@const share = sharesOf(expense, party.info.currency, party.info.rounding).get(who)}
               <button class="row" aria-expanded={open === expense.id} onclick={() => toggle(expense.id)}>
                 <Marble {...marble(expense.payers[0]!.member)} />
-                <span>{expense.title || 'Expense'}</span>
+                <span>{expense.title || 'Expense'}{#if share}<small>{who === party.me ? 'Your' : `${name(who)}’s`} share {formatMoney(share, expense.currency)}</small>{/if}</span>
                 <em>{total(expense)}</em>
                 <i class="chevron"></i>
               </button>
               {#if open === expense.id}
                 {@const among = peopleIn(expense)}
                 {@const inCurrency = (amount: number) => formatMoney(amount, expense.currency)}
-                <div class="info" transition:slide={moving} {@attach bringToTop}>
+                <div class="info" transition:slide={moving} {@attach bringIntoView}>
                   <p>
                     {expense.payers.length === 1
                       ? `${name(expense.payers[0]!.member, true)} paid.`
@@ -645,7 +656,7 @@
               <i class="chevron"></i>
             </button>
             {#if shown}
-              <div class="debts" transition:slide={moving} {@attach bringToTop}>
+              <div class="debts" transition:slide={moving} {@attach bringIntoView}>
                 {#each person.debts as debt (arrowKey(debt.from, debt.to))}{@render debtRow(debt, person.id)}{/each}
               </div>
             {/if}
@@ -774,7 +785,7 @@
   .person.shown { overflow: clip; background: var(--fill); }
   .person .row { padding: 6px 0; }
   /* Keeps whose debts these are in view while scrolling through them. */
-  .person.shown > .row { position: sticky; top: 0; z-index: 1; }
+  .person.shown > .row { position: sticky; top: var(--row); z-index: 1; }
   /* Covers what scrolls behind the name, right into the rounded corners. */
   .person.shown > .row::before {
     content: ''; position: absolute; z-index: -1; inset: 0 -8px;

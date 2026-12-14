@@ -30,7 +30,7 @@ test('an exported party can be imported as a new one', async ({ page, browser })
   await other.getByRole('button', { name: 'Ben' }).click();
   await expect(other.getByRole('button', { name: 'Dinner' })).toBeVisible();
   await expect(other.getByRole('button', { name: 'You paid Anna' })).toBeVisible();
-  await expect(other.getByLabel('₹150')).toBeVisible();
+  await expect(other.getByLabel('−₹150')).toBeVisible();
   expect(other.url().split('#')[0]).not.toBe(link.split('#')[0]);
 });
 

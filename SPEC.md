@@ -111,6 +111,7 @@ The graph shows the shape of the group's debts. It is there to be enjoyed, not t
 
 - People are marbles, spaced around an oval with you at the bottom. Debts are arrows, with thickness suggesting the amount.
 - No names or amounts appear on the arrows. Marbles show an initial.
+- Scrolling the list shrinks it, at the speed of the finger, to a row of marbles. Scrolling back up restores it.
 - It sits at the top of the main screen and must suit groups of 2 to at least 16. Marbles and arrows get smaller and thinner as the group grows.
 - Tapping a marble switches the balance and list to that person and quietens everyone else. Tapping again returns to you.
 
@@ -120,7 +121,7 @@ Arrows move and merge; they never fade in or out:
 - **Opening a payment:** its arrow bends back through the people it passes.
 - **Paying:** a marble carries the money along each route and the arrow shortens behind it.
 - **New debts** grow out of the person who owes. Removed debts shorten into the person owed.
-- **All settled:** the marbles gather in the middle.
+- **All settled:** the marbles gather in the middle. When the last debt is cleared they hop, with a short burst in everyone's colours.
 
 ## Visual style
 
@@ -128,12 +129,12 @@ Arrows move and merge; they never fade in or out:
 - Colour is never the only signal: lists always use names.
 - One font, Figtree, served by Spence itself.
 - Light and dark themes follow the device, on every screen. Panels use the same background as the page, never the opposite theme.
-- **Uncluttered by default.** A row shows who, what and how much. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
+- **Uncluttered by default.** A row shows who, what and how much, and an expense also shows your share of it. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
 - The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
 - Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
 - Where several people can be chosen, each has a tick and the first button selects everyone. Who paid is one person until "Several" is chosen.
-- Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls it to the top of the list.
+- Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls just enough to show all of it, so that the graph stays in view.
 - The tabs are a flat bar along the bottom edge, beside a taller plus button. The rest of the screen is for content.
 - A choice between a few options is one grey track with a marker that slides. Every other button is the same grey pill, apart from one main button per screen.
 - What can be undone happens straight away and offers Undo. What cannot asks first, with a red button. Red is used for nothing else that can be pressed.
@@ -153,6 +154,7 @@ Arrows move and merge; they never fade in or out:
 - Every animation can be interrupted or reversed, and none blocks input.
 - Motion explains a change; nothing moves just for decoration while idle.
 - There are three speeds: quick for colours, normal for movement and one for panels.
+- Amounts roll by place: the units stay the units, and new digits open their own space.
 - With reduced motion turned on, changes are immediate.
 
 ## Editing expenses
@@ -239,6 +241,7 @@ These rules belong in a form module with no user interface, tested separately li
 - Create a party and share its link in under 30 seconds.
 - Join from a link in one or two taps.
 - Add an equal-split expense in under 10 seconds. Defaults: you paid, everyone is included, today, default currency.
+- From four items on, finished ones fold to a line. The one being worked on stays open.
 - Itemised entry: add items, tap who shared each, enter discount and tax, with a running total per person.
 - Offline: show saved data with a clear notice and disable editing.
 
@@ -248,6 +251,7 @@ These rules belong in a form module with no user interface, tested separately li
 - Activity means a write or a device opening the party online. **[assumed]**
 - Deleted records can be restored for 30 days, then are erased. **[assumed]**
 - Activity and last-seen times are stored as days, not exact times.
+- The list of parties shows your balance in each, as of the day this device last opened it. It is kept on the device, so showing it asks the server nothing.
 - "Forget this device" removes the cookie and local data.
 - Export is readable JSON, created on the device, with a warning that it is unencrypted. It leaves out deleted entries and the activity log. Importing makes a new party with its own link.
 - The offline copy is kept as the server sent it, still encrypted, and is removed when a device forgets the party or is signed out.

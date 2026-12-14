@@ -134,3 +134,47 @@ test('filters can be seen and cleared', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Stop showing only Ben' }).click();
   await expect(page.getByText('You are settled')).toBeVisible();
 });
+
+test('history shows your share, and the list of parties your balance', async ({ page, browser }) => {
+  await join(browser, await createParty(page), 'Ben');
+  await page.reload();
+  await addExpense(page, 'Villa', '900');
+  await expect(page.getByRole('button', { name: 'Villa' })).toContainText('Your share ₹450');
+  await expect(page.getByLabel('+₹450')).toBeVisible();
+  await page.getByRole('button', { name: 'All parties' }).click();
+  await expect(page.getByRole('button', { name: 'Goa weekend' })).toContainText('You are owed ₹450, as of today');
+});
+
+test('finished items on a long bill fold up, and open again', async ({ page }) => {
+  await createParty(page);
+  await page.getByRole('button', { name: 'Add expense or payment' }).click();
+  await page.getByRole('button', { name: 'Items', exact: true }).click();
+  for (let i = 1; i <= 4; i++) {
+    if (i > 1) await page.getByRole('button', { name: 'Add item' }).click();
+    await page.getByLabel(`Item ${i} name`).fill(`Dish ${i}`);
+    await page.getByLabel(`Item ${i} amount`).fill('100');
+    await page.getByRole('group', { name: `Item ${i} shared by` }).getByRole('button', { name: 'Everyone' }).click();
+  }
+  // The one being worked on stays open even when it is finished.
+  await expect(page.getByLabel('Item 4 name')).toBeVisible();
+  await expect(page.getByLabel('Item 2 name')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Dish 2' }).click();
+  await page.getByLabel('Item 2 amount').fill('150');
+  await expect(page.getByRole('button', { name: 'Dish 4' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await expect(page.getByText('₹450').first()).toBeVisible();
+});
+
+test('the graph shrinks to a row while scrolling, without moving the list', async ({ page }) => {
+  await createParty(page);
+  for (let i = 1; i <= 9; i++) await addExpense(page, `Thing ${i}`, '10');
+  const list = page.locator('.list');
+  const row = page.getByRole('button', { name: 'Thing 4' });
+  const before = (await row.boundingBox())!.y;
+  await list.evaluate((element) => (element.scrollTop = 120));
+  expect((await row.boundingBox())!.y).toBeCloseTo(before - 120, 0);
+  await list.evaluate((element) => (element.scrollTop = 9999));
+  await expect.poll(async () => (await page.locator('.graph').boundingBox())!.height).toBe(60);
+  await page.getByRole('button', { name: 'Balances' }).click();
+  await expect.poll(async () => (await page.locator('.graph').boundingBox())!.height).toBeGreaterThan(170);
+});

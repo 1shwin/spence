@@ -176,7 +176,21 @@
     if (method === 'itemised' && !draft.items.length) addItem();
   }
 
-  const addItem = () => (draft = { ...draft, items: [...draft.items, blankItem()] });
+  /** Bills this long show finished items as one line, except the one being worked on. */
+  const LONG_BILL = 4;
+  let currentItem = $state(-1);
+  const folded = (index: number) =>
+    draft.items.length >= LONG_BILL && index !== currentItem && !itemProblem(index);
+
+  function addItem() {
+    draft = { ...draft, items: [...draft.items, blankItem()] };
+    currentItem = draft.items.length - 1;
+  }
+
+  function dropItem(index: number) {
+    draft = removeItem(draft, index);
+    currentItem = currentItem === index ? -1 : currentItem > index ? currentItem - 1 : currentItem;
+  }
 
   function choosePayer(id: string) {
     draft = several ? togglePayer(draft, id) : setPayer(draft, id);
@@ -329,20 +343,31 @@
         {/if}
       {:else if draft.method === 'itemised'}
         {#each draft.items as item, i (i)}
-          <div class="item" transition:slide={moving}>
+          <div transition:slide={moving}>
+          {#if folded(i)}
+            {@const sharers = item.sharedBy.map((share) => share.member)}
+            <button type="button" class="line done" aria-expanded="false" transition:slide={moving} onclick={() => (currentItem = i)}>
+              <span class="who">{item.name || 'Item'}<small>{party.isEveryone(sharers) ? 'Everyone' : joinNames(sharers.map(nameOf))}</small></span>
+              <b>{symbol}{item.amount || amountText(rest?.item === i ? rest.amount : 0, currency)}</b>
+              <i class="chevron"></i>
+            </button>
+          {:else}
+          <div class="item" transition:slide={moving} onfocusin={() => (currentItem = i)}>
             <div class="line">
               <input class="name" placeholder="Item" aria-label="Item {i + 1} name" maxlength="60" autocomplete="off" value={item.name}
                 oninput={(event) => (draft = setItem(draft, i, { name: event.currentTarget.value }))} />
               <AmountInput {currency} value={item.amount} aria-label="Item {i + 1} amount"
                 placeholder={rest?.item === i ? amountText(rest.amount, currency) : '0'} onvalue={(amount) => (draft = setItem(draft, i, { amount }))} />
-              <button type="button" class="remove" aria-label="Remove item {i + 1}" onclick={() => (draft = removeItem(draft, i))}>×</button>
+              <button type="button" class="remove" aria-label="Remove item {i + 1}" onclick={() => (dropItem(i))}>×</button>
             </div>
             {#if itemProblem(i)}<p class="quiet-text">{itemProblem(i)}</p>{/if}
             <MemberStrip members={people} me={party.me} size={34} label="Item {i + 1} shared by" multiple
               lead={all(item.sharedBy.map((share) => share.member), (chosen) => (draft = setItem(draft, i, {
                 sharedBy: chosen.map((member) => item.sharedBy.find((share) => share.member === member) ?? { member, shares: 1 }),
               })))}
-              selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => (draft = toggleItemMember(draft, i, id))} />
+              selected={item.sharedBy.map((share) => share.member)} ontoggle={(id) => { currentItem = i; draft = toggleItemMember(draft, i, id); }} />
+          </div>
+          {/if}
           </div>
         {/each}
         <button type="button" class="chip" onclick={addItem}>Add item</button>
@@ -406,6 +431,8 @@
   .stepper output { min-width: 22px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
   .remove { margin-right: -12px; }
   .item { display: grid; gap: 8px; }
+  .done { width: 100%; text-align: left; border-bottom: 1px solid var(--line); }
+  .done small { display: block; color: var(--dim); font-size: 14px; line-height: 1.3; }
   .mismatch { display: grid; gap: 8px; }
   details { text-align: center; }
   summary { justify-content: center; min-height: 44px; color: var(--dim); }
