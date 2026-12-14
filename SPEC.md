@@ -135,7 +135,7 @@ Arrows move and merge; they never fade in or out:
 - Colour is never the only signal: lists always use names.
 - One font, Figtree, served by Spence itself.
 - Light and dark themes follow the device, on every screen. Panels use the same background as the page, never the opposite theme.
-- **Uncluttered by default.** A row shows who, what and how much, and an expense also shows your share of it. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
+- **Uncluttered by default.** A row shows who, what and how much, and an expense also shows your share of it, or that it was not split with you. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
 - The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
 - Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
@@ -148,6 +148,8 @@ Arrows move and merge; they never fade in or out:
 - What can be undone happens straight away and offers Undo. What cannot asks first, with a red button. Red is used for nothing else that can be pressed.
 - The save button stays in reach, and says what is missing until the form can be saved.
 - Anything that filters the list shows a button that clears it.
+- Buttons sit in the middle and are as wide as the page, or share its width. Only a button that acts on one row sits at the end of that row.
+- The home screen has two ways to begin, a new party or joining one, and below them the parties on this device. Each way has its own screen, which the back button closes.
 - Managing a party starts with people and the invitation. Everything else is folded under its heading.
 - When a payment is smaller than the debt between the same two people, opening it says who covers the rest.
 - Panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.

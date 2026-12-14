@@ -47,7 +47,7 @@ test('forgetting a party leaves nothing on the device', async ({ page }) => {
   await unfold(page, 'Devices');
   await page.getByRole('button', { name: 'Forget this party' }).click();
   await page.getByRole('button', { name: 'Yes, forget it' }).click();
-  await expect(page.getByRole('heading', { name: 'Spence' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spence', exact: true })).toBeVisible();
   const left = await page.evaluate(() => new Promise((resolve) => {
     const opening = indexedDB.open('spence');
     opening.onsuccess = () => {

@@ -56,10 +56,10 @@
 </section>
 
 <style>
-  section { display: grid; gap: 14px; justify-items: start; }
+  section { display: grid; gap: 14px; }
   .people { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 16px 8px; }
   .people button { display: grid; justify-items: center; gap: 6px; font-weight: 500; overflow-wrap: anywhere; }
-  label { position: relative; display: flex; align-items: center; overflow: hidden; cursor: pointer; }
+  label { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
   label:focus-within { outline: 3px solid #4b63ff; outline-offset: 2px; }
   input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 </style>

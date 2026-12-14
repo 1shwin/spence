@@ -166,6 +166,7 @@
   .row > span { flex: 1; line-height: 1.35; }
   small { display: block; color: var(--dim); font-size: 14px; }
   .toasts { position: sticky; bottom: 20px; margin-top: auto; }
-  .details { display: grid; gap: 10px; padding: 4px 0 16px 40px; font-size: 15px; justify-items: start; }
+  .details { display: grid; gap: 10px; padding: 4px 0 16px 40px; font-size: 15px; }
+  .details .chip { margin-left: -40px; }
   .details p { display: grid; overflow-wrap: anywhere; }
 </style>

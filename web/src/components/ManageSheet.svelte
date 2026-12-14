@@ -9,6 +9,7 @@
   import { share } from '../lib/party/share';
   import Devices from './Devices.svelte';
   import Fold from './Fold.svelte';
+  import Install from './Install.svelte';
   import Marble from './Marble.svelte';
   import PartySettings from './PartySettings.svelte';
   import Privacy from './Privacy.svelte';
@@ -212,6 +213,7 @@
         {/if}
       </Fold>
     </div>
+    <Install />
     <Privacy />
   </div>
   <div class="toasts"><Toast {message} onact={() => { const run = message?.run; message = null; run?.(); }} /></div>
@@ -235,6 +237,5 @@
   section { display: grid; gap: 14px; margin-top: 12px; }
   svg { width: min(220px, 70%); margin: auto; border-radius: var(--box); background: #fff; }
   path { fill: #17151a; }
-  .choices { display: flex; gap: 8px; }
   .url { width: 100%; }
 </style>

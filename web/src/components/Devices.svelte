@@ -1,6 +1,6 @@
 <script lang="ts">
   import { failureText, type RemoteDevice } from '../lib/party/api';
-  import { dayName } from '../lib/party/describe';
+  import { dayInText } from '../lib/party/describe';
   import type { Party } from '../lib/party/party.svelte';
   import Marble from './Marble.svelte';
 
@@ -51,7 +51,7 @@
         {@const current = device.id === party.device?.id}
         <li>
           <Marble {name} {colour} />
-          <span>{device.memberId === party.me ? 'You' : name}<small>{current ? 'this device' : `last seen ${dayName(device.lastSeen).replace('Today', 'today')}`}</small></span>
+          <span>{device.memberId === party.me ? 'You' : name}<small>{current ? 'this device' : `last seen ${dayInText(device.lastSeen)}`}</small></span>
           {#if !current}
             {#if chosen === device.id}
               <button class="chip bad" disabled={busy} onclick={() => signOut(device.id)}>Yes, sign out</button>

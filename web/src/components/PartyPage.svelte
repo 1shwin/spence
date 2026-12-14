@@ -502,14 +502,14 @@
         <p>Counted as {money(payment.amountPaid)}, at {settlement.foreign.rate} {party.info.currency.code} for 1 {settlement.foreign.currency.code}.</p>
       {/if}
       {#if settlement.notes}<p class="notes">{settlement.notes}</p>{/if}
-      {@render changesLink(settlement.id)}
-      <div class="actions">
+      <div class="choices">
         {#if payment?.amountPaid}
           <button class="chip" disabled={party.offline} onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
           <button class="chip" disabled={party.offline} onclick={() => duplicatePayment(settlement)}>Duplicate</button>
         {/if}
         <button class="chip" disabled={party.offline} onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
       </div>
+      {@render changesLink(settlement.id)}
     </div>
   {/if}
 {/snippet}
@@ -545,7 +545,7 @@
       {/each}
       {#if restOfDebt(payment)}<p>{restOfDebt(payment)}</p>{/if}
       {#if payment.amountPaid}
-        <div class="actions"><button class="chip" disabled={party.offline} onclick={() => payOther(payment)}>Record a different amount</button></div>
+        <div class="choices"><button class="chip" disabled={party.offline} onclick={() => payOther(payment)}>Record a different amount</button></div>
       {/if}
     </div>
   {/if}
@@ -620,7 +620,7 @@
               {@const share = sharesOf(expense, party.info.currency, party.info.rounding).get(who)}
               <button class="row" aria-expanded={open === expense.id} onclick={() => toggle(expense.id)}>
                 <Marble {...marble(expense.payers[0]!.member)} />
-                <span>{expense.title || 'Expense'}{#if share}<small>{who === party.me ? 'Your' : `${name(who)}’s`} share {formatMoney(share, expense.currency)}</small>{/if}</span>
+                <span>{expense.title || 'Expense'}{#if share}<small>{who === party.me ? 'Your' : `${name(who)}’s`} share {formatMoney(share, expense.currency)}</small>{:else}<small>Not split with {name(who)}</small>{/if}</span>
                 <em>{total(expense)}</em>
                 <i class="chevron"></i>
               </button>
@@ -652,12 +652,12 @@
                     </div>
                   {/if}
                   {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
-                  {@render changesLink(expense.id)}
-                  <div class="actions">
+                  <div class="choices">
                     <button class="chip" disabled={party.offline} onclick={() => edit(expense)}>Edit</button>
                     <button class="chip" disabled={party.offline} onclick={() => duplicate(expense)}>Duplicate</button>
                     <button class="chip" disabled={party.offline} onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
                   </div>
+                  {@render changesLink(expense.id)}
                 </div>
               {/if}
             {/if}
@@ -718,7 +718,7 @@
           <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'have' : 'has'} nothing to settle.` : 'Nobody owes anybody anything.'}</p>
         {/if}
         {#if party.plan.payments.some((p) => p.amountPaid)}
-          <div class="actions"><button class="chip" onclick={shareSummary}>Share summary</button></div>
+          <div class="choices"><button class="chip" onclick={shareSummary}>Share summary</button></div>
         {/if}
         {#if party.settlements.length}
           <button class="more past" onclick={() => { select('history'); onlyPayments = true; }}>See past payments</button>
@@ -774,7 +774,7 @@
   .cross { position: relative; display: inline-block; width: 12px; height: 12px; margin-left: 10px; vertical-align: -1px; }
   .cross::before, .cross::after { content: ''; position: absolute; inset: 5px -1px; border-radius: 2px; background: currentColor; rotate: 45deg; }
   .cross::after { rotate: -45deg; }
-  .filter { margin-top: 8px; }
+  .filter { width: 100%; margin-top: 8px; }
   /* Most parties open at once, so a message would only flash. */
   .wait { animation: arrive var(--normal) 0.4s backwards; }
   /* Leaves room for the button beside it, however long the amount is. */
@@ -832,14 +832,13 @@
   .info p span:last-child:not(:first-child) { flex: none; }
   .info p:not(:has(span)) { display: block; }
   .list h3 { margin: 12px 0 0; color: var(--dim); font-size: 14px; font-weight: 500; }
-  .changes { min-height: 36px; color: var(--dim); font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+  .changes { width: calc(100% + 38px); min-height: 44px; color: var(--dim); font-size: 14px; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
   .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: var(--pill); background: var(--fill); }
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; color: var(--ink); }
-  .actions .chip { padding: 0 6px; }
+  .choices { margin-top: 10px; color: var(--ink); }
   /* Back out to the edge of the page, past the indent. */
-  .info .actions { margin-left: -38px; }
+  .info :is(.choices, .changes) { margin-left: -38px; }
   .item + .item:not(.first) { border-top: 1px solid var(--line); }
   .more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding-left: 38px; color: var(--dim); text-align: left; font-weight: 500; }
   .more.past { justify-content: center; padding-left: 0; }

@@ -3,6 +3,7 @@ import { expect, type Browser, type Page } from '@playwright/test';
 /** Creates a party as Anna and returns its link. */
 export async function createParty(page: Page, name = 'Goa weekend'): Promise<string> {
   await page.goto('/');
+  await page.getByRole('button', { name: 'New party' }).click();
   await page.getByLabel('What is it for?').fill(name);
   await page.getByLabel('Your name').fill('Anna');
   await page.getByLabel('Currency').selectOption('INR');

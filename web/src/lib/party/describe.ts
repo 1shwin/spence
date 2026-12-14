@@ -64,13 +64,18 @@ export const paymentFields = (payment: PaymentDraft, nameOf: NameOf): Record<str
 export const differencesBetween = (mine: Record<string, string>, theirs: Record<string, string>): string[][] =>
   Object.keys(mine).filter((key) => mine[key] !== theirs[key]).map((key) => [key, mine[key]!, theirs[key]!]);
 
-/** Such as "Today", "13 December" or "13 Dec 2025". */
+/** Such as "Today", "Yesterday", "Sunday", "6 December" or "6 Dec 2025". */
 export function dayName(date: string, month: 'long' | 'short' = 'long'): string {
   const now = new Date();
   const day = new Date(`${date}T00:00`);
-  if (day.toDateString() === now.toDateString()) return 'Today';
+  const ago = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - day.getTime()) / 86_400_000);
+  if (ago === 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  if (ago > 1 && ago < 7 && month === 'long') return day.toLocaleDateString(undefined, { weekday: 'long' });
   return day.toLocaleDateString(undefined, {
     day: 'numeric', month, ...(day.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
   });
 }
 export const shortDay = (date: string) => dayName(date, 'short');
+/** The same, within a sentence. */
+export const dayInText = (date: string) => dayName(date).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase());

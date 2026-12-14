@@ -20,11 +20,12 @@ test('a pasted link opens the party', async ({ page, browser }) => {
   const link = await createParty(page);
   const other = await (await browser.newContext()).newPage();
   await other.goto('/');
+  await other.getByRole('button', { name: 'Join a party' }).click();
   await other.screenshot({ path: 'test-results/home.png', fullPage: true });
-  await other.getByLabel('Have a link already?').fill(link.split('#')[0]!);
+  await other.getByLabel('Party link').fill(link.split('#')[0]!);
   await other.getByRole('button', { name: 'Open party' }).click();
   await expect(other.getByText('This is not a complete party link.')).toBeVisible();
-  await other.getByLabel('Have a link already?').fill(`Join: ${link}`);
+  await other.getByLabel('Party link').fill(`Join: ${link}`);
   await other.getByRole('button', { name: 'Open party' }).click();
   await expect(other.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
 });
@@ -142,7 +143,7 @@ test('history shows your share, and the list of parties your balance', async ({ 
   await expect(page.getByRole('button', { name: 'Villa' })).toContainText('Your share ₹450');
   await expect(page.getByLabel('+₹450')).toBeVisible();
   await page.getByRole('button', { name: 'All parties' }).click();
-  await expect(page.getByRole('button', { name: 'Goa weekend' })).toContainText('You are owed ₹450, as of today');
+  await expect(page.getByRole('button', { name: 'Goa weekend' })).toContainText('You are owed ₹450');
 });
 
 test('finished items on a long bill fold up, and open again', async ({ page }) => {
@@ -175,7 +176,7 @@ test('the graph stays while scrolling, and can be hidden', async ({ page }) => {
   expect(await top()).toBe(before);
   await page.getByRole('button', { name: 'Hide the graph' }).click();
   await expect.poll(top).toBeLessThan(before - 140);
-  await expect(page.getByRole('button', { name: 'Show you' })).toHaveCount(0);
+  await expect(page.locator('.graph')).toHaveAttribute('inert');
 
   // It is remembered on this device.
   await page.reload();

@@ -67,6 +67,9 @@ button:disabled { cursor: default; opacity: 0.4; }
 }
 /* Only for what cannot be undone. */
 .chip.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+/* One or more of them in a line, as wide as the page. */
+.choices { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.choices .chip { padding: 0 6px; }
 button.chip:active:not(:disabled) { scale: 0.95; }
 .centre { text-align: center; }
 

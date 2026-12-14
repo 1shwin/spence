@@ -22,6 +22,7 @@ test('an exported party can be imported as a new one', async ({ page, browser })
 
   const other = await (await browser.newContext()).newPage();
   await other.goto('/');
+  await other.getByRole('button', { name: 'New party' }).click();
   await other.getByLabel('Import an exported party').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
   await expect(other.getByText('This is not a Spence file')).toBeVisible();
   await other.getByLabel('Import an exported party').setInputFiles(path);
