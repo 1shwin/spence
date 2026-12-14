@@ -11,6 +11,7 @@ import {
 import { deleteCopy, loadCopy, saveCopy } from './copies';
 import { nextColour } from './colours';
 import { forgetParty, knownParties, pendingReset, rememberParty, savePendingReset } from './device';
+import { writeFile, type PartyFile } from './file';
 import { newId, newSecret } from './ids';
 import { InsecureError, LockedError, Vault, type Kind } from './vault';
 
@@ -92,6 +93,27 @@ export class Party {
     });
     rememberParty({ id, secret, name: info.name });
     return { id, secret };
+  }
+
+  /** Makes a new party from an exported file, with a new link. */
+  static async restore({ party, retentionDays, members, entries }: PartyFile, me: MemberId): Promise<{ id: string; secret: string }> {
+    const id = newId();
+    const secret = newSecret();
+    const vault = await Vault.open(id, secret);
+    const sealed = await Promise.all(members.map(async ({ id, ...member }) => ({ id, payload: await vault.seal('member', id, encode(member)) })));
+    await api.create({
+      id, token: vault.token, retentionDays, payload: await vault.seal('party', id, encode(party)),
+      member: sealed.find((member) => member.id === me)!,
+      members: sealed.filter((member) => member.id !== me),
+      records: await Promise.all(entries.map(async ({ id, entry }) => ({ id, payload: await vault.seal('record', id, encode(entry)) }))),
+    });
+    rememberParty({ id, secret, name: party.name });
+    return { id, secret };
+  }
+
+  /** Everything that is not deleted, as a readable file. */
+  toFile(): string {
+    return writeFile({ party: this.info, retentionDays: this.retentionDays, members: this.people, entries: this.#live });
   }
 
   /** An expense or payment, even if it was deleted. */
@@ -468,8 +490,9 @@ export class Party {
   /** Keeps this device's list of parties up to date. */
   #remember(): void {
     const known = knownParties().find((party) => party.id === this.id);
-    if (known?.name !== this.info.name || known.secret !== this.secret) {
-      rememberParty({ id: this.id, secret: this.secret, name: this.info.name });
+    const [opened, keep] = [today(), this.retentionDays];
+    if (known?.name !== this.info.name || known.secret !== this.secret || known.opened !== opened || known.keep !== keep) {
+      rememberParty({ id: this.id, secret: this.secret, name: this.info.name, opened, keep });
     }
   }
 
@@ -520,7 +543,7 @@ export class Party {
     // Someone who was removed has to choose who they are again.
     const present = this.members.some((member) => member.id === snapshot.device?.memberId);
     this.status = present ? 'ready' : 'join';
-    if (present) this.#remember();
+    if (present && saved === undefined) this.#remember();
     // Someone who has not joined, or was signed out, should leave nothing behind.
     if (saved === undefined) void (present ? saveCopy(this.id, { snapshot, saved: this.updated }) : deleteCopy(this.id));
   }

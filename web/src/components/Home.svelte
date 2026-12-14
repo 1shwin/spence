@@ -1,8 +1,10 @@
 <script lang="ts">
   import { ApiError } from '../lib/party/api';
   import { currencies, currencyName, likelyCurrency } from '../lib/party/currencies';
-  import { knownParties, readLink } from '../lib/party/device';
+  import { expiryOf, knownParties, readLink } from '../lib/party/device';
   import { Party } from '../lib/party/party.svelte';
+  import { dayName } from '../lib/party/describe';
+  import Import from './Import.svelte';
   import Privacy from './Privacy.svelte';
   import { InsecureError } from '../lib/party/vault';
 
@@ -76,7 +78,11 @@
   {:else}
     <nav>
       {#each known as party (party.id)}
-        <button onclick={() => onopen(party)}>{party.name}</button>
+        {@const expiry = expiryOf(party)}
+        <button onclick={() => onopen(party)}>
+          {party.name}
+          {#if expiry}<small>{expiry.passed ? 'May have been deleted, as it was not used for a long time.' : `May be deleted on ${dayName(expiry.date)}. Open it to keep it.`}</small>{/if}
+        </button>
       {/each}
     </nav>
     <button class="primary" onclick={() => (creating = true)}>New party</button>
@@ -88,12 +94,14 @@
     {#if linkProblem}<p class="bad" role="alert">{linkProblem}</p>{/if}
     {#if link.trim()}<button class="primary">Open party</button>{/if}
   </form>
+  <Import {onopen} />
   <Privacy />
 </main>
 
 <style>
   form, nav { display: grid; gap: 18px; }
   nav { gap: 8px; }
+  small { display: block; color: var(--dim); font-size: 14px; font-weight: 400; }
   .note { font-size: 15px; }
   .open { margin-top: 20px; gap: 12px; }
   nav button {

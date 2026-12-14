@@ -25,7 +25,7 @@ func newStore(t *testing.T) (*Store, *clock, string) {
 	t.Cleanup(func() { st.Close() })
 	now := &clock{time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	st.now = func() time.Time { return now.Time }
-	cookie, err := st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"})
+	cookie, err := st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 	check(t, err, nil)
 	return st, now, cookie
 }
@@ -167,9 +167,9 @@ func TestJoin(t *testing.T) {
 func TestCreatePartyAgain(t *testing.T) {
 	st, _, _ := newStore(t)
 	party := Party{Entry{ID: partyID, Payload: "other"}, 100}
-	_, err := st.CreateParty(party, token, Entry{ID: anna, Payload: "Anna"})
+	_, err := st.CreateParty(party, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 	check(t, err, nil)
-	_, err = st.CreateParty(party, "wrong", Entry{ID: anna, Payload: "Anna"})
+	_, err = st.CreateParty(party, "wrong", Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 	check(t, err, ErrExists)
 	snapshot, _ := st.Snapshot(partyID)
 	if snapshot.Party.Payload != "trip" || len(snapshot.Members) != 1 {
@@ -183,7 +183,7 @@ func TestReopenKeepsData(t *testing.T) {
 		st, err := Open(path, 90)
 		check(t, err, nil)
 		if i == 0 {
-			_, err = st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"})
+			_, err = st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 		} else {
 			err = st.CheckToken(partyID, token)
 		}
@@ -262,4 +262,26 @@ func TestLog(t *testing.T) {
 	if len(snapshot.Records) != 1 || snapshot.Records[0].ID != "log-3" {
 		t.Fatalf("only the entry about a member should be left: %+v", snapshot.Records)
 	}
+}
+
+func TestImport(t *testing.T) {
+	st, _, _ := newStore(t)
+	create := func(id string, contents Snapshot) error {
+		_, err := st.CreateParty(Party{Entry{ID: id, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"}, contents)
+		return err
+	}
+	ben, lunch := Entry{ID: "ben", Payload: "Ben"}, Record{Entry: Entry{ID: "r", Payload: "lunch"}}
+	contents := Snapshot{Members: []Entry{ben}, Records: []Record{lunch}}
+	for range 2 { // a retry adds nothing
+		check(t, create("imported", contents), nil)
+	}
+	got, err := st.Snapshot("imported")
+	check(t, err, nil)
+	if len(got.Members) != 2 || len(got.Records) != 1 || got.Records[0].Version != 1 {
+		t.Fatalf("unexpected import: %+v", got)
+	}
+	check(t, create("repeated", Snapshot{Members: []Entry{ben, ben}}), ErrExists)
+	_, err = st.Snapshot("repeated")
+	check(t, err, ErrNotFound)
+	check(t, create("large", Snapshot{Members: make([]Entry, maxMembers)}), ErrFull)
 }

@@ -10,7 +10,7 @@
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
-  import { loadUnfinished, partyPath, type Unfinished } from '../lib/party/device';
+  import { expiryOf, knownParties, loadUnfinished, partyPath, type Unfinished } from '../lib/party/device';
   import { share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
   import { arrowKey, type Scene } from '../lib/graph/graph';
@@ -204,9 +204,14 @@
 
   // Bring back an expense that was being written when the app closed.
   let checked = false;
+  // Read before opening it counts as using it.
+  const expiring = knownParties().some((known) => known.id === party.id && expiryOf(known));
   $effect(() => {
     if (party.status !== 'ready' || checked) return;
     checked = true;
+    if (expiring && !party.offline) {
+      offer(`This party was close to being deleted. It is now kept for another ${party.retentionDays} days.`, 'Export', () => (managing = true));
+    }
     const unfinished = loadUnfinished(party.id);
     if (unfinished) {
       const what = unfinished.kind === 'payment' ? 'a payment' : unfinished.draft.title || 'an expense';

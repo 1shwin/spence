@@ -107,8 +107,9 @@ func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) Ping() error { return s.db.Ping() }
 
 // CreateParty creates a party with its first member and signs in their device.
+// contents holds any other members and records, for importing a party.
 // Repeating the request with the same token only signs in another device.
-func (s *Store) CreateParty(party Party, token string, member Entry) (cookie string, err error) {
+func (s *Store) CreateParty(party Party, token string, member Entry, contents Snapshot) (cookie string, err error) {
 	err = s.inTx(func(tx *sql.Tx) error {
 		hash := hashSecret(token)
 		result, err := tx.Exec(
@@ -120,7 +121,11 @@ func (s *Store) CreateParty(party Party, token string, member Entry) (cookie str
 		}
 		if created, err := changed(result); err != nil {
 			return err
-		} else if !created {
+		} else if created {
+			if err := addContents(tx, party.ID, contents); err != nil {
+				return err
+			}
+		} else {
 			if err := s.checkToken(tx, party.ID, token); errors.Is(err, ErrDenied) {
 				return ErrExists
 			} else if err != nil {
@@ -131,6 +136,31 @@ func (s *Store) CreateParty(party Party, token string, member Entry) (cookie str
 		return err
 	})
 	return cookie, err
+}
+
+func addContents(tx *sql.Tx, partyID string, contents Snapshot) error {
+	if len(contents.Members) >= maxMembers || len(contents.Records) > maxRecords {
+		return ErrFull
+	}
+	records := make([]Entry, len(contents.Records))
+	for i, record := range contents.Records {
+		records[i] = record.Entry
+	}
+	for table, entries := range map[string][]Entry{"members": contents.Members, "records": records} {
+		for _, entry := range entries {
+			result, err := tx.Exec(fmt.Sprintf(`INSERT INTO %s (party_id, id, payload, version) VALUES (?, ?, ?, 1)
+				ON CONFLICT DO NOTHING`, table), partyID, entry.ID, entry.Payload)
+			if err != nil {
+				return err
+			}
+			if added, err := changed(result); err != nil {
+				return err
+			} else if !added {
+				return ErrExists
+			}
+		}
+	}
+	return nil
 }
 
 // CheckToken reports whether the token from a link opens the party.

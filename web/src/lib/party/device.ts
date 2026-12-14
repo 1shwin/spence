@@ -3,7 +3,29 @@ import type { PaymentDraft } from '../form/payment';
 import type { SavedSettlement } from './codec';
 
 /** Parties opened on this device. Losing this only means opening the link again. */
-export interface KnownParty { id: string; secret: string; name: string }
+export interface KnownParty {
+  id: string;
+  secret: string;
+  name: string;
+  /** The day this device last reached it, such as 2026-12-14. */
+  opened?: string;
+  /** How many days without use it is kept. */
+  keep?: number;
+}
+
+const WARNING_DAYS = 14;
+
+/**
+ * The day a party may be deleted, if that is near and nobody has opened it since this
+ * device did. Asking the server would show it which parties belong to one device.
+ */
+export function expiryOf({ opened, keep }: KnownParty, now = new Date()): { date: string; passed: boolean } | null {
+  if (!opened || !keep) return null;
+  const expires = new Date(`${opened}T00:00Z`).getTime() + keep * 86_400_000;
+  const left = (expires - now.getTime()) / 86_400_000;
+  // Short periods should not warn all the time.
+  return left > Math.min(WARNING_DAYS, keep / 3) ? null : { date: new Date(expires).toISOString().slice(0, 10), passed: left <= 0 };
+}
 
 const KEY = 'spence.parties';
 

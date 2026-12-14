@@ -3,7 +3,7 @@ import { evaluate, newDraft, setSubtotal } from '../form/draft';
 import { decodeEntry, decodeMember, decodeParty, decodeRecord, encode, type Action } from './codec';
 import { nextColour } from './colours';
 import { likelyCurrency } from './currencies';
-import { readLink } from './device';
+import { expiryOf, readLink } from './device';
 import { newId, newSecret } from './ids';
 
 const INR = { code: 'INR', decimals: 2 };
@@ -39,6 +39,16 @@ describe('payloads', () => {
   ])('refuses %s', (_, bad) => {
     expect(() => decodeEntry('e', JSON.stringify({ v: 1, type: 'expense', expense: bad }), INR)).toThrow();
   });
+});
+
+it('warns only when a party is close to being deleted', () => {
+  const party = { id: '', secret: '', name: '', opened: '2026-01-01', keep: 90 }; // until 1 April
+  const on = (day: string, keep = 90) => expiryOf({ ...party, keep }, new Date(`${day}T12:00Z`));
+  expect(on('2026-03-17')).toBeNull();
+  expect(on('2026-03-19')).toEqual({ date: '2026-04-01', passed: false });
+  expect(on('2026-04-02')).toEqual({ date: '2026-04-01', passed: true });
+  expect(on('2026-01-04', 7)).toBeNull();
+  expect(expiryOf({ id: '', secret: '', name: '' })).toBeNull();
 });
 
 it('reads a pasted link', () => {

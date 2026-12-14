@@ -41,14 +41,17 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
   }
 }
 
+type New = { id: string; payload: string };
 /** A log entry to store together with a change. */
-export type Log = { id: string; payload: string };
+export type Log = New;
 type Sealed = Pick<RemoteEntry, 'id' | 'version' | 'payload'>;
 type NewMember = { id: string; payload?: string };
 
 export const api = {
-  create: (body: { id: string; token: string; payload: string; member: NewMember }) =>
-    request<Snapshot>('POST', '', body),
+  /** `members` and `records` are for importing a party. */
+  create: (body: {
+    id: string; token: string; payload: string; member: NewMember; retentionDays?: number; members?: New[]; records?: New[];
+  }) => request<Snapshot>('POST', '', body, undefined, 120_000),
   get: (party: string, token?: string) => request<Snapshot>('GET', `/${party}`, undefined, token),
   join: (party: string, token: string, member: NewMember, log?: Log) =>
     request<Snapshot>('POST', `/${party}/devices`, { member, ...(log && { log }) }, token),

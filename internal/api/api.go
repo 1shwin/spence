@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ const (
 	cookieName       = "spence_device"
 	maxPayload       = 64 << 10
 	maxBody          = 512 << 10 // leaves room for JSON escaping
-	maxResetBody     = 32 << 20  // the whole party
+	maxPartyBody     = 32 << 20  // a whole party, to reset or import
 	minRetentionDays = 7
 	maxRetentionDays = 730
 )
@@ -99,8 +100,17 @@ func (s *server) createParty(w http.ResponseWriter, r *http.Request) {
 		Payload       string    `json:"payload"`
 		RetentionDays int       `json:"retentionDays"`
 		Member        newMember `json:"member"`
+		// Only when importing: everyone else, and all records.
+		Members []store.Entry  `json:"members"`
+		Records []store.Record `json:"records"`
 	}
-	if !decode(w, r, &body) {
+	ip := clientIP(r, s.config.TrustProxy)
+	if s.parties.blocked(ip) { // before reading what may be a large body
+		tooMany(w)
+		return
+	}
+	allowTime(w)
+	if !decodeUpTo(w, r, &body, maxPartyBody) {
 		return
 	}
 	if body.RetentionDays == 0 {
@@ -109,11 +119,11 @@ func (s *server) createParty(w http.ResponseWriter, r *http.Request) {
 	if !idPattern.MatchString(body.ID) || !idPattern.MatchString(body.Member.ID) ||
 		!tokenPattern.MatchString(body.Token) || body.Member.Payload == nil ||
 		!validPayload(body.Payload) || !validPayload(*body.Member.Payload) ||
-		!validRetention(body.RetentionDays) {
+		!validRetention(body.RetentionDays) || !validContents(body.Members, body.Records) {
 		writeError(w, http.StatusBadRequest, "invalid")
 		return
 	}
-	if !s.parties.allow(clientIP(r, s.config.TrustProxy)) {
+	if !s.parties.allow(ip) {
 		tooMany(w)
 		return
 	}
@@ -122,7 +132,8 @@ func (s *server) createParty(w http.ResponseWriter, r *http.Request) {
 		RetentionDays: body.RetentionDays,
 	}
 	cookie, err := s.store.CreateParty(party, body.Token,
-		store.Entry{ID: body.Member.ID, Payload: *body.Member.Payload})
+		store.Entry{ID: body.Member.ID, Payload: *body.Member.Payload},
+		store.Snapshot{Members: body.Members, Records: body.Records})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -246,6 +257,12 @@ func (s *server) saveRecord(w http.ResponseWriter, r *http.Request, _ store.Devi
 	s.sendSaved(w, saved, err)
 }
 
+// allowTime makes room for a large party on a slow connection.
+func allowTime(w http.ResponseWriter) {
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(2 * time.Minute))
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3 * time.Minute))
+}
+
 // reset gives the party a new link. The client sends everything again, because
 // only it can encrypt the party with the new key.
 func (s *server) reset(w http.ResponseWriter, r *http.Request, device store.Device) {
@@ -254,20 +271,12 @@ func (s *server) reset(w http.ResponseWriter, r *http.Request, device store.Devi
 		Log   *store.Entry `json:"log"`
 		store.Snapshot
 	}
-	// A large party can take a while to upload over a slow connection.
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(2 * time.Minute))
-	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3 * time.Minute))
-	if !decodeUpTo(w, r, &body, maxResetBody) {
+	allowTime(w)
+	if !decodeUpTo(w, r, &body, maxPartyBody) {
 		return
 	}
-	valid := tokenPattern.MatchString(body.Token) && validPayload(body.Party.Payload) && validLog(body.Log)
-	for _, member := range body.Members {
-		valid = valid && validPayload(member.Payload)
-	}
-	for _, record := range body.Records {
-		valid = valid && validPayload(record.Payload)
-	}
-	if !valid {
+	if !tokenPattern.MatchString(body.Token) || !validPayload(body.Party.Payload) || !validLog(body.Log) ||
+		!validContents(body.Members, body.Records) {
 		writeError(w, http.StatusBadRequest, "invalid")
 		return
 	}
@@ -499,7 +508,16 @@ func bearer(r *http.Request) string {
 func validPayload(payload string) bool { return payload != "" && len(payload) <= maxPayload }
 
 func validLog(log *store.Entry) bool {
-	return log == nil || (idPattern.MatchString(log.ID) && validPayload(log.Payload))
+	return log == nil || validEntry(*log)
+}
+
+func validEntry(entry store.Entry) bool {
+	return idPattern.MatchString(entry.ID) && validPayload(entry.Payload)
+}
+
+func validContents(members []store.Entry, records []store.Record) bool {
+	return !slices.ContainsFunc(members, func(member store.Entry) bool { return !validEntry(member) }) &&
+		!slices.ContainsFunc(records, func(record store.Record) bool { return !validEntry(record.Entry) })
 }
 
 func validRetention(days int) bool { return days >= minRetentionDays && days <= maxRetentionDays }

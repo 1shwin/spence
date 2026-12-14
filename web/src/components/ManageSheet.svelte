@@ -2,7 +2,8 @@
   import { encode } from 'uqr';
   import { failureText } from '../lib/party/api';
   import { partyPath } from '../lib/party/device';
-  import type { Member, Party } from '../lib/party/party.svelte';
+  import { fileName, saveFile } from '../lib/party/file';
+  import { today, type Member, type Party } from '../lib/party/party.svelte';
   import { share } from '../lib/party/share';
   import Devices from './Devices.svelte';
   import Marble from './Marble.svelte';
@@ -47,6 +48,11 @@
     await party.resetLink();
     resetting = false;
   }, 'Link reset. Share the new one.');
+
+  let exporting = $state(false);
+  async function exportFile() {
+    if (await saveFile(fileName(party.info.name, today()), party.toFile())) exporting = false;
+  }
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
@@ -157,6 +163,19 @@
     <Devices {party} onmessage={say} />
     <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />
   </fieldset>
+  <section>
+    <h2>Export</h2>
+    {#if exporting}
+      <p>The file is <b>not encrypted</b>. Anyone who gets it can read everything in this party. Deleted entries and the activity log are left out.</p>
+      <div class="choices">
+        <button class="chip" onclick={exportFile}>Save file</button>
+        <button class="chip" onclick={() => (exporting = false)}>Cancel</button>
+      </div>
+    {:else}
+      <button class="chip" onclick={() => (exporting = true)}>Export this party</button>
+      <p class="dim">A copy you can read, or import as a new party.</p>
+    {/if}
+  </section>
   <Privacy />
   <p class="status" role="status">{message}</p>
 </Sheet>
