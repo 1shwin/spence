@@ -1,6 +1,7 @@
 export interface RemoteEntry { id: string; version: number; payload: string }
 export interface RemoteRecord extends RemoteEntry { deleted: boolean }
-export interface RemoteParty extends RemoteEntry { retentionDays: number }
+/** `deleteOn` is the day it will be deleted, in UTC, if someone chose to. */
+export interface RemoteParty extends RemoteEntry { retentionDays: number; deleteOn?: string }
 /** `lastSeen` is a day in UTC, such as 2026-12-14. */
 export interface RemoteDevice { id: string; memberId: string; lastSeen: string }
 export interface Snapshot {
@@ -60,7 +61,10 @@ export const api = {
     request<Snapshot>('POST', `/${party}/reset`, body, undefined, 120_000),
   devices: (party: string) => request<{ devices: RemoteDevice[] }>('GET', `/${party}/devices`),
   signOut: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
-  saveParty: ({ id, ...body }: RemoteParty, log: Log) => request<RemoteParty>('PUT', `/${id}`, { ...body, log }),
+  saveParty: ({ id, ...body }: Omit<RemoteParty, 'deleteOn'>, log: Log) => request<RemoteParty>('PUT', `/${id}`, { ...body, log }),
+  /** Plans to delete the party for everyone, or cancels that. */
+  setDeletion: (party: string, deleting: boolean, log: Log) =>
+    request<RemoteParty>('PUT', `/${party}/deletion`, { deleting, log }),
   saveMember: (party: string, member: RemoteEntry, log: Log) =>
     request<RemoteEntry>('PUT', `/${party}/members/${member.id}`, { version: member.version, payload: member.payload, log }),
   saveRecord: (party: string, { id, ...body }: RemoteRecord, log: Log) =>

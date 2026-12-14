@@ -38,6 +38,8 @@ export class Party {
   status = $state<Status>('loading');
   info = $state.raw<PartyInfo>({ name: '', currency: { code: 'USD', decimals: 2 }, rates: {}, rounding: 'off' });
   retentionDays = $state(90);
+  /** The day it will be deleted for everyone, if someone chose to. */
+  deleteOn = $state<string>();
   /** True while the server cannot be reached. Everything can be read, and new things added, but nothing on the server changed. */
   offline = $state(false);
   /** When what is shown came from the server. */
@@ -355,6 +357,17 @@ export class Party {
     });
   }
 
+  /** Plans to delete the party for everyone in a week, or cancels that. */
+  setDeletion(deleting: boolean): Promise<void> {
+    return this.#inOrder(async () => {
+      const { activity, sealed } = await this.#log(await this.#unlock(), { type: deleting ? 'party-delete' : 'party-keep' });
+      const saved = await api.setDeletion(this.id, deleting, sealed);
+      this.activity = [activity, ...this.activity];
+      this.#updateCopy('party', saved, sealed);
+      await this.#setParty(saved);
+    });
+  }
+
   setRate(code: string, rate: string): Promise<void> {
     return this.saveSettings({ rates: { ...this.info.rates, [code]: rate } });
   }
@@ -567,15 +580,16 @@ export class Party {
     this.info = decodeParty(await (await this.#unlock()).unseal('party', this.id, remote.payload));
     this.#version = remote.version;
     this.retentionDays = remote.retentionDays;
+    this.deleteOn = remote.deleteOn;
     this.#remember();
   }
 
   /** Keeps this device's list of parties up to date. */
   #remember(): void {
     const known = knownParties().find((party) => party.id === this.id);
-    const [opened, keep] = [today(), this.retentionDays];
-    if (known?.name !== this.info.name || known.secret !== this.secret || known.opened !== opened || known.keep !== keep) {
-      rememberParty({ id: this.id, secret: this.secret, name: this.info.name, opened, keep });
+    const [opened, keep, deleteOn] = [today(), this.retentionDays, this.deleteOn];
+    if (known?.name !== this.info.name || known.secret !== this.secret || known.opened !== opened || known.keep !== keep || known.deleteOn !== deleteOn) {
+      rememberParty({ id: this.id, secret: this.secret, name: this.info.name, opened, keep, deleteOn });
     }
   }
 
@@ -632,6 +646,7 @@ export class Party {
     this.info = info;
     this.#version = snapshot.party.version;
     this.retentionDays = snapshot.party.retentionDays;
+    this.deleteOn = snapshot.party.deleteOn;
     this.people = members;
     this.#entries = entries;
     this.waiting = waiting;

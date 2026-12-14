@@ -49,6 +49,7 @@ it('warns only when a party is close to being deleted', () => {
   expect(on('2026-04-02')).toEqual({ date: '2026-04-01', passed: true });
   expect(on('2026-01-04', 7)).toBeNull();
   expect(expiryOf({ id: '', secret: '', name: '' })).toBeNull();
+  expect(expiryOf({ ...party, deleteOn: '2026-01-08' }, new Date('2026-01-07T12:00Z'))).toEqual({ date: '2026-01-08', passed: false, chosen: true });
 });
 
 it('reads a pasted link', () => {

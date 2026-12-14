@@ -34,6 +34,12 @@ var (
 	ErrFull     = errors.New("party has reached its size limit")
 )
 
+// deletionDays is how long everyone has to prevent a party from being deleted.
+const deletionDays = 7
+
+// goneOn is the first day on which a party no longer exists, in SQL.
+const goneOn = `min(last_active + retention_days, coalesce(delete_on, 1000000))`
+
 // Entry is a versioned payload. New entries have version 1.
 type Entry struct {
 	ID      string `json:"id"`
@@ -44,6 +50,8 @@ type Entry struct {
 type Party struct {
 	Entry
 	RetentionDays int `json:"retentionDays"`
+	// DeleteOn is the day it will be deleted, if someone chose to: YYYY-MM-DD, UTC.
+	DeleteOn string `json:"deleteOn,omitempty"`
 }
 
 type Record struct {
@@ -197,7 +205,7 @@ func (s *Store) Authenticate(partyID, cookie string) (Device, error) {
 		err := tx.QueryRow(
 			`SELECT d.id, d.member_id, d.last_seen FROM devices d JOIN parties p ON p.id = d.party_id
 			WHERE d.party_id = ? AND d.cookie_hash = ?
-			AND d.last_seen + ? > ? AND p.last_active + p.retention_days > ?`,
+			AND d.last_seen + ? > ? AND `+goneOn+` > ?`,
 			partyID, hashSecret(cookie), s.deviceDays, today, today,
 		).Scan(&device.ID, &device.MemberID, &lastSeen)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -267,6 +275,7 @@ func (s *Store) SaveParty(party Party, log *Entry) (Party, error) {
 		}
 		saved = party
 		saved.Version++
+		saved.DeleteOn = current.DeleteOn
 		_, err = tx.Exec(`UPDATE parties SET payload = ?, version = ?, retention_days = ? WHERE id = ?`,
 			saved.Payload, saved.Version, saved.RetentionDays, saved.ID)
 		if err != nil {
@@ -275,6 +284,29 @@ func (s *Store) SaveParty(party Party, log *Entry) (Party, error) {
 		return addLog(tx, party.ID, "", log)
 	})
 	return saved, err
+}
+
+// SetDeletion plans to delete the party for everyone after a few days, so that
+// anyone in it can still prevent that, or cancels the plan.
+func (s *Store) SetDeletion(partyID string, deleting bool, log *Entry) (Party, error) {
+	var party Party
+	err := s.inTx(func(tx *sql.Tx) error {
+		var err error
+		if party, err = getParty(tx, partyID); err != nil || deleting == (party.DeleteOn != "") {
+			return err
+		}
+		var day any
+		party.DeleteOn = ""
+		if deleting {
+			day = s.today() + deletionDays
+			party.DeleteOn = formatDay(s.today() + deletionDays)
+		}
+		if _, err := tx.Exec(`UPDATE parties SET delete_on = ? WHERE id = ?`, day, partyID); err != nil {
+			return err
+		}
+		return addLog(tx, partyID, "", log)
+	})
+	return party, err
 }
 
 func (s *Store) SaveMember(partyID string, member Entry, log *Entry) (Entry, error) {
@@ -473,7 +505,7 @@ func (s *Store) RemoveDevice(partyID, deviceID string) error {
 func (s *Store) DeleteExpired() error {
 	return s.inTx(func(tx *sql.Tx) error {
 		today := s.today()
-		if _, err := tx.Exec(`DELETE FROM parties WHERE last_active + retention_days <= ?`, today); err != nil {
+		if _, err := tx.Exec(`DELETE FROM parties WHERE `+goneOn+` <= ?`, today); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM devices WHERE last_seen + ? <= ?`, s.deviceDays, today); err != nil {
@@ -490,7 +522,7 @@ func (s *Store) DeleteExpired() error {
 
 func (s *Store) checkToken(tx *sql.Tx, partyID, token string) error {
 	var hash []byte
-	err := tx.QueryRow(`SELECT token_hash FROM parties WHERE id = ? AND last_active + retention_days > ?`,
+	err := tx.QueryRow(`SELECT token_hash FROM parties WHERE id = ? AND `+goneOn+` > ?`,
 		partyID, s.today()).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrDenied
@@ -548,10 +580,14 @@ func (s *Store) inTx(fn func(*sql.Tx) error) error {
 
 func getParty(tx *sql.Tx, id string) (Party, error) {
 	party := Party{Entry: Entry{ID: id}}
-	err := tx.QueryRow(`SELECT version, payload, retention_days FROM parties WHERE id = ?`, id).
-		Scan(&party.Version, &party.Payload, &party.RetentionDays)
+	var deleteOn sql.NullInt64
+	err := tx.QueryRow(`SELECT version, payload, retention_days, delete_on FROM parties WHERE id = ?`, id).
+		Scan(&party.Version, &party.Payload, &party.RetentionDays, &deleteOn)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
+	}
+	if deleteOn.Valid {
+		party.DeleteOn = formatDay(deleteOn.Int64)
 	}
 	return party, err
 }

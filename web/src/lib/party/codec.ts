@@ -46,7 +46,7 @@ export type Action =
   | { type: 'member-add' | 'member-remove' | 'member-return'; member: MemberId }
   | { type: 'member-rename' | 'member-pay'; member: MemberId; before: string; after: string }
   | { type: 'settings'; before: Partial<Settings>; after: Partial<Settings> }
-  | { type: 'reset' };
+  | { type: 'reset' | 'party-delete' | 'party-keep' };
 
 /** One line of the activity log. */
 export interface Activity { id: string; by: MemberId; at: number; action: Action }
@@ -104,7 +104,7 @@ function readActivity(id: string, value: unknown, partyCurrency: Currency): Acti
         check((rounding === undefined || isText(rounding)) && (retentionDays === undefined || isCount(retentionDays)));
       }
       break;
-    default: check(action.type === 'reset');
+    default: check(action.type === 'reset' || action.type === 'party-delete' || action.type === 'party-keep');
   }
   return value as unknown as Activity;
 }

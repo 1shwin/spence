@@ -51,3 +51,24 @@ test('a party that is close to being deleted says so', async ({ page }) => {
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save file' })).toBeVisible();
 });
+
+test('a party can be deleted for everyone, unless someone keeps it', async ({ page, browser }) => {
+  const ben = await join(browser, await createParty(page), 'Ben');
+  await openManage(page);
+  await unfold(page, 'Delete for everyone');
+  await page.getByRole('button', { name: 'Delete this party' }).click();
+  await page.getByRole('button', { name: 'Yes, delete it' }).click();
+  await expect(page.getByText('This party will be deleted on')).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByText('Will be deleted for everyone on')).toBeVisible();
+
+  await ben.reload();
+  await expect(ben.getByText('Anna chose to delete this party.')).toBeVisible();
+  await ben.screenshot({ path: 'test-results/deletion.png' });
+  await ben.getByRole('button', { name: 'Keep it' }).click();
+  await expect(ben.getByText('The party is kept')).toBeVisible();
+  await expect(ben.getByText('Anna chose to delete this party.')).toBeHidden();
+  await page.getByRole('button', { name: /^Goa weekend/ }).click();
+  await expect(page.getByRole('button', { name: 'Manage' })).toBeVisible();
+  await expect(page.getByText('chose to delete')).toBeHidden();
+});

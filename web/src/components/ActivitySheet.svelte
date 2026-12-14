@@ -81,6 +81,8 @@
       case 'member-rename': return `${who} renamed ${action.before} to ${action.after}`;
       case 'member-pay': return `${who} changed how to pay ${action.member !== change.by ? name(action.member) : change.by === party.me ? 'you' : 'them'}`;
       case 'settings': return `${who} changed the settings`;
+      case 'party-delete': return `${who} chose to delete the party for everyone`;
+      case 'party-keep': return `${who} stopped the party from being deleted`;
       case 'reset': return `${who} reset the link`;
     }
   }

@@ -242,7 +242,7 @@
   // Bring back an expense that was being written when the app closed.
   let checked = false;
   // Read before opening it counts as using it.
-  const expiring = knownParties().some((known) => known.id === party.id && expiryOf(known));
+  const expiring = knownParties().some((known) => known.id === party.id && expiryOf(known) && !known.deleteOn);
   $effect(() => {
     if (party.status !== 'ready' || checked) return;
     checked = true;
@@ -501,7 +501,7 @@
   {/if}
 {/snippet}
 
-{#snippet mark(record: string)}{#if party.waiting.has(record)}<b class="fresh">Not sent yet</b>{:else if fresh.has(record)}<b class="fresh">{fresh.get(record)}</b>{/if}{/snippet}
+{#snippet mark(record: string)}{#if party.waiting.has(record)}<b class="fresh">Unsent</b>{:else if fresh.has(record)}<b class="fresh">{fresh.get(record)}</b>{/if}{/snippet}
 
 {#snippet settlementRow(settlement: SavedSettlement)}
   {@const payment = settlement.payment}
@@ -629,7 +629,17 @@
       <button class="chip" onclick={() => (managing = {})}>{alone && party.hasEntries ? 'Invite people' : 'Manage'}</button>
     </header>
     {#if party.offline}
-      <p class="offline" role="status" transition:slide={moving}>No connection. You can still add expenses and payments, which are sent once you are back online. Last updated {lastUpdated}.</p>
+      <p class="offline" role="status" transition:slide={moving}>No connection. What you add now is sent later. Last updated {lastUpdated}.</p>
+    {/if}
+    {#if party.deleteOn}
+      {@const chosen = party.activity.find(({ action }) => action.type === 'party-delete')}
+      <div class="offline" role="status" transition:slide={moving}>
+        {chosen ? `${name(chosen.by, true)} chose to delete this party.` : 'This party will be deleted.'} On {dayName(party.deleteOn)} everything in it is erased for everyone.
+        <div class="choices">
+          <button class="chip" onclick={() => (managing = { exporting: true })}>Export</button>
+          <button class="chip" disabled={party.offline} onclick={() => attempt(async () => { await party.setDeletion(false); say('The party is kept'); })}>Keep it</button>
+        </div>
+      </div>
     {/if}
     <Graph bind:this={graph} people={ordered} {scene} {focus} {folded} onfocus={look} onfold={() => rememberGraph((folded = !folded))}>
       {@const shown = (balance > 0 ? '+' : '') + money(balance)}
@@ -816,6 +826,7 @@
   .party { min-height: 44px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
   .offline { margin: 4px 0; padding: 10px 14px; border-radius: var(--box); background: var(--fill); font-size: 15px; }
+  .offline .chip { background: var(--bg); }
   header .chip { flex: none; }
   .whose { display: flex; align-items: center; gap: 8px; min-height: 26px; }
   .clear { position: relative; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--fill); color: var(--ink); }

@@ -59,7 +59,7 @@ Server-visible fields:
 
 | Table | Fields |
 |---|---|
-| `parties` | id, token hash, payload, version, last activity, retention days |
+| `parties` | id, token hash, payload, version, last activity, retention days, day chosen for deletion |
 | `members` | id, party id, payload, version |
 | `devices` | id, party id, member id, cookie hash, last seen |
 | `records` | id, party id, payload, version, deleted at, about (log entries only) |
@@ -259,7 +259,7 @@ These rules belong in a form module with no user interface, tested separately li
 
 ### Adding without a connection
 
-- New expenses and payments are kept on the device and sent in order once it is back online. Until then their row says "Not sent yet", and the list of parties says how many are waiting.
+- New expenses and payments are kept on the device and sent in order once it is back online. Until then their row says "Unsent", and the list of parties says how many are waiting.
 - What was never sent can be edited or deleted freely. What is on the server cannot be changed offline, as someone else may be changing it too.
 - If the connection drops while something is being sent, nobody can tell whether it arrived. It then counts as waiting, but cannot be changed until the server has been asked. IDs come from the device, so sending it again never adds it twice.
 - Two people may record the same payment while offline. Both are kept, and the receiver then owes the difference, where it can be seen and one of them deleted.
@@ -268,6 +268,7 @@ These rules belong in a form module with no user interface, tested separately li
 ## Privacy and operations
 
 - Parties are deleted 90 days after the last activity. The party can change this. Warn in the app beforehand and offer an export. The device works out the date from when it last opened the party: asking the server about every party at once would show which ones belong to one device.
+- Anyone in a party can delete it for everyone. As anyone with the link could do this, it takes 7 days, the party says who chose it and when it happens, and anyone in it can stop it. Opening the party does not.
 - Activity means a write or a device opening the party online. **[assumed]**
 - Deleted records can be restored for 30 days, then are erased. **[assumed]**
 - Activity and last-seen times are stored as days, not exact times.

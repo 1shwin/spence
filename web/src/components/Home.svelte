@@ -114,7 +114,7 @@
                 {party.name}
                 {#if balanceText(party)}<small>{balanceText(party)}</small>{/if}
                 {#if waiting}<small>{waiting} not sent yet. Open it while online to send {waiting === 1 ? 'it' : 'them'}.</small>{/if}
-                {#if expiry}<small>{expiry.passed ? 'May have been deleted, as it was not used for a long time.' : `May be deleted on ${dayName(expiry.date)}. Open it to keep it.`}</small>{/if}
+                {#if expiry}<small>{expiry.chosen ? `${expiry.passed ? 'Was to be' : 'Will be'} deleted for everyone on ${dayName(expiry.date)}.` : expiry.passed ? 'May have been deleted, as it was not used for a long time.' : `May be deleted on ${dayName(expiry.date)}. Open it to keep it.`}</small>{/if}
               </span>
               <i></i>
             </button>

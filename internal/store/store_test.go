@@ -25,7 +25,7 @@ func newStore(t *testing.T) (*Store, *clock, string) {
 	t.Cleanup(func() { st.Close() })
 	now := &clock{time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	st.now = func() time.Time { return now.Time }
-	cookie, err := st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
+	cookie, err := st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100, ""}, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 	check(t, err, nil)
 	return st, now, cookie
 }
@@ -93,6 +93,43 @@ func TestPartyExpiresWithEverythingInIt(t *testing.T) {
 		if count != 0 {
 			t.Errorf("%d rows left in %s", count, table)
 		}
+	}
+}
+
+func TestDeletionCanBePreventedForAWeek(t *testing.T) {
+	st, now, cookie := newStore(t)
+	party, err := st.SetDeletion(partyID, true, &Entry{ID: "log", Payload: "planned"})
+	check(t, err, nil)
+	if party.DeleteOn != "2026-01-08" {
+		t.Fatalf("planned for %q", party.DeleteOn)
+	}
+	// Planning it again does not push the day back, and other changes leave it alone.
+	now.addDays(3)
+	party, err = st.SetDeletion(partyID, true, nil)
+	check(t, err, nil)
+	if party, err = st.SaveParty(Party{Entry{ID: partyID, Version: 1, Payload: "trip 2"}, 100, ""}, nil); err != nil || party.DeleteOn != "2026-01-08" {
+		t.Fatalf("got %+v, %v", party, err)
+	}
+	party, err = st.SetDeletion(partyID, false, nil)
+	check(t, err, nil)
+	now.addDays(10)
+	check(t, authenticate(st, cookie), nil)
+	if party.DeleteOn != "" {
+		t.Fatalf("still planned for %q", party.DeleteOn)
+	}
+
+	_, err = st.SetDeletion(partyID, true, nil)
+	check(t, err, nil)
+	now.addDays(6)
+	check(t, authenticate(st, cookie), nil) // using it does not prevent it
+	now.addDays(1)
+	check(t, authenticate(st, cookie), ErrDenied)
+	check(t, st.CheckToken(partyID, token), ErrDenied)
+	check(t, st.DeleteExpired(), nil)
+	var count int
+	check(t, st.db.QueryRow("SELECT count(*) FROM parties").Scan(&count), nil)
+	if count != 0 {
+		t.Error("the party is still there")
 	}
 }
 
@@ -166,7 +203,7 @@ func TestJoin(t *testing.T) {
 
 func TestCreatePartyAgain(t *testing.T) {
 	st, _, _ := newStore(t)
-	party := Party{Entry{ID: partyID, Payload: "other"}, 100}
+	party := Party{Entry{ID: partyID, Payload: "other"}, 100, ""}
 	_, err := st.CreateParty(party, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 	check(t, err, nil)
 	_, err = st.CreateParty(party, "wrong", Entry{ID: anna, Payload: "Anna"}, Snapshot{})
@@ -183,7 +220,7 @@ func TestReopenKeepsData(t *testing.T) {
 		st, err := Open(path, 90)
 		check(t, err, nil)
 		if i == 0 {
-			_, err = st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
+			_, err = st.CreateParty(Party{Entry{ID: partyID, Payload: "trip"}, 100, ""}, token, Entry{ID: anna, Payload: "Anna"}, Snapshot{})
 		} else {
 			err = st.CheckToken(partyID, token)
 		}
@@ -267,7 +304,7 @@ func TestLog(t *testing.T) {
 func TestImport(t *testing.T) {
 	st, _, _ := newStore(t)
 	create := func(id string, contents Snapshot) error {
-		_, err := st.CreateParty(Party{Entry{ID: id, Payload: "trip"}, 100}, token, Entry{ID: anna, Payload: "Anna"}, contents)
+		_, err := st.CreateParty(Party{Entry{ID: id, Payload: "trip"}, 100, ""}, token, Entry{ID: anna, Payload: "Anna"}, contents)
 		return err
 	}
 	ben, lunch := Entry{ID: "ben", Payload: "Ben"}, Record{Entry: Entry{ID: "r", Payload: "lunch"}}

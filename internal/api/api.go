@@ -69,6 +69,7 @@ func New(st *store.Store, web fs.FS, config Config, log *slog.Logger) http.Handl
 	mux.HandleFunc("PUT /api/parties/{party}", s.write(s.saveParty))
 	mux.HandleFunc("PUT /api/parties/{party}/members/{id}", s.write(s.saveMember))
 	mux.HandleFunc("PUT /api/parties/{party}/records/{id}", s.write(s.saveRecord))
+	mux.HandleFunc("PUT /api/parties/{party}/deletion", s.write(s.setDeletion))
 	mux.HandleFunc("POST /api/parties/{party}/reset", s.write(s.reset))
 	mux.HandleFunc("GET /api/parties/{party}/devices", s.device(s.listDevices))
 	mux.HandleFunc("DELETE /api/parties/{party}/devices/{id}", s.write(s.removeDevice))
@@ -233,6 +234,23 @@ func (s *server) saveParty(w http.ResponseWriter, r *http.Request, _ store.Devic
 		RetentionDays: body.RetentionDays,
 	}, body.Log)
 	s.sendSaved(w, saved, err)
+}
+
+// setDeletion plans or cancels deleting the party for everyone.
+func (s *server) setDeletion(w http.ResponseWriter, r *http.Request, _ store.Device) {
+	var body struct {
+		Deleting bool         `json:"deleting"`
+		Log      *store.Entry `json:"log"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if !validLog(body.Log) {
+		writeError(w, http.StatusBadRequest, "invalid")
+		return
+	}
+	party, err := s.store.SetDeletion(r.PathValue("party"), body.Deleting, body.Log)
+	s.sendSaved(w, party, err)
 }
 
 func (s *server) saveMember(w http.ResponseWriter, r *http.Request, _ store.Device) {

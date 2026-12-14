@@ -109,6 +109,20 @@ func TestPartyFlow(t *testing.T) {
 	}
 }
 
+func TestDeletion(t *testing.T) {
+	h := newHarness(t, nil)
+	cookie := h.create()
+	h.send(401, "PUT", base+"/deletion", `{"deleting":true}`, "Authorization: Bearer "+token)
+	h.send(400, "PUT", base+"/deletion", `{"deleting":true,"log":{"id":"x","payload":""}}`, cookie)
+	if body := h.send(200, "PUT", base+"/deletion", `{"deleting":true}`, cookie).Body.String(); !strings.Contains(body, `"deleteOn":"20`) {
+		t.Errorf("no day given: %s", body)
+	}
+	h.send(200, "PUT", base+"/deletion", `{"deleting":false}`, cookie)
+	if body := h.send(200, "GET", base, "", cookie).Body.String(); strings.Contains(body, "deleteOn") {
+		t.Errorf("still planned: %s", body)
+	}
+}
+
 func TestSnapshotSaysWhoIsAsking(t *testing.T) {
 	h := newHarness(t, nil)
 	cookie := h.create()

@@ -13,7 +13,7 @@ test('a party opens offline, without what is saved being editable, and recovers'
   await context.setOffline(true);
   await page.goto('/');
   await page.getByRole('button', { name: 'Goa weekend' }).click();
-  await expect(page.getByText('No connection. You can still add')).toBeVisible();
+  await expect(page.getByText('No connection. What you add now')).toBeVisible();
   // The last change is in the copy, even though nothing was fetched after it.
   await page.getByRole('button', { name: 'Dinner' }).click();
   await page.screenshot({ path: 'test-results/offline.png' });
@@ -53,10 +53,10 @@ test('what is added offline is kept, and sent later', async ({ page, context, br
   await page.goto('/');
   await expect(page.getByText('2 not sent yet')).toBeVisible();
   await page.getByRole('button', { name: /^Goa weekend/ }).click();
-  await expect(page.getByText('Not sent yet')).toHaveCount(2);
+  await expect(page.getByText('Unsent')).toHaveCount(2);
   await page.screenshot({ path: 'test-results/waiting.png' });
   await context.setOffline(false);
-  await expect(page.getByText('Not sent yet')).toHaveCount(0);
+  await expect(page.getByText('Unsent')).toHaveCount(0);
 
   await ben.reload();
   await expect(ben.getByRole('button', { name: /^Boat/ })).toContainText('₹800');
@@ -72,14 +72,14 @@ test('an expense whose answer is lost is neither lost nor added twice', async ({
     await route.abort();
   }, { times: 1 });
   await addExpense(page, 'Boat', '600');
-  await expect(page.getByRole('button', { name: /^Boat/ })).toContainText('Not sent yet');
+  await expect(page.getByRole('button', { name: /^Boat/ })).toContainText('Unsent');
   await expect(page.getByText('No connection')).toBeVisible();
   // Nobody can tell whether it arrived, so it cannot be changed until that is known.
   await page.getByRole('button', { name: /^Boat/ }).click();
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
 
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.getByText('Not sent yet')).toHaveCount(0);
+  await expect(page.getByText('Unsent')).toHaveCount(0);
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: /^Dinner/ })).toBeVisible();

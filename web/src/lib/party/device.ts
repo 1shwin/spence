@@ -12,6 +12,8 @@ export interface KnownParty {
   opened?: string;
   /** How many days without use it is kept. */
   keep?: number;
+  /** The day it will be deleted for everyone, if someone chose to. */
+  deleteOn?: string | undefined;
   /** What its person was owed, or owed if negative, when this device last had it open. */
   balance?: { amount: number; currency: Currency };
 }
@@ -22,7 +24,8 @@ const WARNING_DAYS = 14;
  * The day a party may be deleted, if that is near and nobody has opened it since this
  * device did. Asking the server would show it which parties belong to one device.
  */
-export function expiryOf({ opened, keep }: KnownParty, now = new Date()): { date: string; passed: boolean } | null {
+export function expiryOf({ opened, keep, deleteOn }: KnownParty, now = new Date()): { date: string; passed: boolean; chosen?: true } | null {
+  if (deleteOn) return { date: deleteOn, passed: now.toISOString().slice(0, 10) >= deleteOn, chosen: true };
   if (!opened || !keep) return null;
   const expires = new Date(`${opened}T00:00Z`).getTime() + keep * 86_400_000;
   const left = (expires - now.getTime()) / 86_400_000;

@@ -4,6 +4,7 @@
   import { speed } from '../lib/motion';
   import { failureText } from '../lib/party/api';
   import { partyPath } from '../lib/party/device';
+  import { dayName } from '../lib/party/describe';
   import { fileName, saveFile } from '../lib/party/file';
   import { today, type Member, type Party } from '../lib/party/party.svelte';
   import { share } from '../lib/party/share';
@@ -67,6 +68,7 @@
   }, 'Link reset. Share the new one.');
 
   let leaving = $state(false);
+  let deleting = $state(false);
   // svelte-ignore state_referenced_locally
   let exporting = $state(exportFirst);
   async function exportFile() {
@@ -223,6 +225,22 @@
         {/if}
       </Fold>
     </div>
+    <Fold title="Delete for everyone">
+      {#if party.deleteOn}
+        <p>This party will be deleted on {dayName(party.deleteOn)}.</p>
+        <div class="choices"><button class="chip" disabled={busy || party.offline} onclick={() => attempt(() => party.setDeletion(false), 'The party is kept')}>Keep it</button></div>
+      {:else}
+        <p>Erases the party from the server in 7 days, for everyone. Until then, anyone in it is told and can keep it. Copies people exported are not affected.</p>
+        {#if deleting}
+          <div class="choices">
+            <button class="chip bad" disabled={busy || party.offline} onclick={() => attempt(async () => { await party.setDeletion(true); deleting = false; }, 'It will be deleted in 7 days')}>Yes, delete it</button>
+            <button class="chip" onclick={() => (deleting = false)}>Cancel</button>
+          </div>
+        {:else}
+          <div class="choices"><button class="chip" disabled={party.offline} onclick={() => (deleting = true)}>Delete this party</button></div>
+        {/if}
+      {/if}
+    </Fold>
     <Install />
     <Privacy />
   </div>

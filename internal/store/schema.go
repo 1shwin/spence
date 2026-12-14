@@ -45,6 +45,9 @@ var migrations = []string{
 
 	// Set only on log entries: the ID of the record the entry is about, or empty.
 	`ALTER TABLE records ADD COLUMN about TEXT;`,
+
+	// The day someone chose to have the party deleted, in days since 1970.
+	`ALTER TABLE parties ADD COLUMN delete_on INTEGER;`,
 }
 
 func migrate(db *sql.DB) error {
