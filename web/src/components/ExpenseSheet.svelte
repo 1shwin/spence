@@ -60,6 +60,8 @@
   ];
   const info = $derived(party.info);
   const currency = $derived(draft.currency);
+  /** Without a connection, what is on the server cannot be changed. */
+  const blocked = $derived(before !== undefined && !party.canChange(before.id));
   const foreign = $derived(currency.code !== info.currency.code);
   const result = $derived(evaluate(draft, info.currency, info.rounding));
   const changed = $derived(JSON.stringify(result.expense) !== JSON.stringify(before ?? null));
@@ -421,11 +423,12 @@
           </details>
         {/if}
         {#if reversed.length}<p class="centre">Some of this was already paid, so {joinNames(reversed)}.</p>{/if}
-        {#if party.offline}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>{/if}
+        {#if blocked}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>
+        {:else if party.offline}<p class="centre">No connection. This is kept on your device and sent later.</p>{/if}
         {#if problem}<p class="centre" role="alert">{problem}</p>{/if}
       </div>
       <div class="dock" aria-live="polite">
-        <button class="save" disabled={party.offline || !result.expense || busy || (before && !changed)}>{missing || (before ? 'Save changes' : 'Add expense')}</button>
+        <button class="save" disabled={blocked || !result.expense || busy || (before && !changed)}>{missing || (before ? 'Save changes' : 'Add expense')}</button>
       </div>
     </form>
   {/if}

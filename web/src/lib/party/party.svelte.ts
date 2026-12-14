@@ -5,12 +5,14 @@ import {
 } from '../money';
 import { api, ApiError, type Log, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
-  decodeEntry, decodeMember, decodeParty, decodeRecord, encode, type Action, type Activity, type Entry, type PartyInfo,
+  decodeEntry, decodeMember, decodeParty, decodeRecord, encode, idOf, type Action, type Activity, type Entry, type PartyInfo,
   type SavedSettlement, type Settings,
 } from './codec';
 import { deleteCopy, loadCopy, saveCopy } from './copies';
 import { nextColour } from './colours';
-import { forgetParty, knownParties, pendingReset, rememberParty, savePendingReset } from './device';
+import {
+  changeWaiting, forgetParty, knownParties, loadWaiting, pendingReset, rememberParty, savePendingReset, type Waiting,
+} from './device';
 import { writeFile, type PartyFile } from './file';
 import { newId, newSecret } from './ids';
 import { InsecureError, LockedError, Vault, type Kind } from './vault';
@@ -36,7 +38,7 @@ export class Party {
   status = $state<Status>('loading');
   info = $state.raw<PartyInfo>({ name: '', currency: { code: 'USD', decimals: 2 }, rates: {}, rounding: 'off' });
   retentionDays = $state(90);
-  /** True while the server cannot be reached. Everything can be read but not changed. */
+  /** True while the server cannot be reached. Everything can be read, and new things added, but nothing on the server changed. */
   offline = $state(false);
   /** When what is shown came from the server. */
   updated = $state(0);
@@ -49,6 +51,8 @@ export class Party {
   /** Who changed what, newest first. */
   activity = $state.raw<Activity[]>([]);
   #entries = $state.raw<ReadonlyMap<string, StoredEntry>>(new Map());
+  /** Added without a connection and not sent yet. They are among the entries too. */
+  waiting = $state.raw<ReadonlyMap<string, Waiting>>(new Map());
   #vault: Vault | null = null;
   /** What the server last sent, for the copy on this device. */
   #snapshot: Snapshot | null = null;
@@ -159,6 +163,7 @@ export class Party {
         const vault = await this.#unlock();
         await this.#apply(await api.get(this.id, vault.token), vault);
         this.offline = false;
+        await this.#sendWaiting();
       } catch (error) {
         const denied = error instanceof LockedError || (error instanceof ApiError && error.failure === 'denied');
         if (denied) {
@@ -177,6 +182,49 @@ export class Party {
         clearTimeout(slow);
       }
     });
+  }
+
+  /** Sends what was added without a connection. Whatever fails stays, and is tried again at the next refresh. */
+  async #sendWaiting(): Promise<void> {
+    if (this.status !== 'ready') return;
+    for (const [id, { entry, by }] of this.waiting) {
+      try {
+        const { version } = await this.#put('record', id, encode(entry), { type: 'add', record: id },
+          (payload, log) => api.saveRecord(this.id, { id, version: 0, deleted: false, payload }, log), undefined, by);
+        this.#set(id, { version, deleted: false, entry });
+      } catch (error) {
+        const failure = error instanceof ApiError ? error.failure : 'other';
+        if (failure === 'offline') this.offline = true;
+        if (failure === 'offline' || failure === 'rate_limited' || failure === 'denied') return;
+        // After a conflict it is on the server already, and was changed since. The next refresh shows it.
+        if (failure !== 'conflict') continue;
+      }
+      this.#setWaiting(id, null);
+    }
+  }
+
+  /** Keeps a new entry on this device until it can be sent, or given null, gives up on it. */
+  #wait(id: string, entry: Entry | null, unsure = false): void {
+    const item = entry && { entry, by: this.me, ...(unsure && { unsure }) };
+    if (!this.#setWaiting(id, item)) throw new ApiError('offline');
+    const old = this.#entries.get(id);
+    if (entry) this.#set(id, { version: 0, deleted: false, entry });
+    else if (old) this.#set(id, { ...old, deleted: true });
+  }
+
+  #setWaiting(id: string, item: Waiting | null): boolean {
+    if (!changeWaiting(this.id, id, item)) return false;
+    const waiting = new Map(this.waiting);
+    if (item) waiting.set(id, item);
+    else waiting.delete(id);
+    this.waiting = waiting;
+    return true;
+  }
+
+  /** Whether an expense or payment can be changed now. Without a connection, only what was never sent can. */
+  canChange(id: string): boolean {
+    const waiting = this.waiting.get(id);
+    return waiting ? !waiting.unsure || !this.offline : !this.offline;
   }
 
   /** Opens the copy on this device, unless the server has answered meanwhile. */
@@ -408,8 +456,22 @@ export class Party {
   }
 
   /** Shows the change at once, then saves it. If that fails, the change is undone. */
-  #save(id: string, entry: Entry, deleted: boolean): Promise<void> {
+  async #save(id: string, entry: Entry, deleted: boolean): Promise<void> {
+    if (this.waiting.has(id)) {
+      if (!this.canChange(id)) throw new ApiError('offline');
+      // It may be on its way, so wait for that. Once it has arrived, this is a change like any other.
+      const waited = await this.#inOrder(async () => {
+        // The server may have it already, so find out before changing it.
+        if (this.waiting.get(id)?.unsure) await this.#sendWaiting();
+        if (this.waiting.get(id)?.unsure) throw new ApiError('offline');
+        if (!this.waiting.has(id)) return false;
+        this.#wait(id, deleted ? null : entry);
+        return true;
+      });
+      if (waited) return;
+    }
     const before = this.#entries.get(id);
+    if (this.offline && !before?.version) return this.#wait(id, deleted ? null : entry);
     const action: Action = {
       type: !before ? 'add' : before.deleted === deleted ? 'edit' : deleted ? 'delete' : 'restore',
       record: id,
@@ -433,6 +495,10 @@ export class Party {
           this.#set(id, { version, deleted, entry: decodeEntry(id, text, this.info.currency) });
         } else {
           this.#set(id, before);
+          if (!before && error instanceof ApiError && error.failure === 'offline') {
+            this.offline = true;
+            return this.#wait(id, entry, true);
+          }
         }
         throw error;
       } finally {
@@ -447,11 +513,11 @@ export class Party {
    */
   async #put<T extends RemoteEntry>(
     kind: Kind, id: string, text: string, action: Action,
-    send: (payload: string, log: Log) => Promise<T>, same: (current: T) => boolean = () => true,
+    send: (payload: string, log: Log) => Promise<T>, same: (current: T) => boolean = () => true, by = this.me,
   ): Promise<T> {
     const vault = await this.#unlock();
     try {
-      const { activity, sealed } = await this.#log(vault, action);
+      const { activity, sealed } = await this.#log(vault, action, by);
       const saved = await send(await vault.seal(kind, id, text), sealed);
       this.activity = [activity, ...this.activity];
       this.#updateCopy(kind, saved, sealed);
@@ -544,7 +610,21 @@ export class Party {
     }));
     // Decrypting takes a moment, so check only now.
     if (this.#saving) return;
-    // The server's answer may have come first.
+    const waiting = new Map<string, Waiting>();
+    for (const item of loadWaiting(this.id)) {
+      const id = idOf(item.entry);
+      try {
+        // If the server has it, it arrived after all.
+        if (entries.has(id)) changeWaiting(this.id, id, null);
+        else {
+          entries.set(id, { version: 0, deleted: false, entry: decodeEntry(id, encode(item.entry), info.currency) });
+          waiting.set(id, item);
+        }
+      } catch {
+        // Leave it, as a newer version of the app may understand it.
+      }
+    }
+    // The server's answer may have come first.    // The server's answer may have come first.
     if (saved !== undefined && this.status !== 'loading') return;
     this.offline = saved !== undefined;
     this.updated = saved ?? Date.now();
@@ -554,6 +634,7 @@ export class Party {
     this.retentionDays = snapshot.party.retentionDays;
     this.people = members;
     this.#entries = entries;
+    this.waiting = waiting;
     this.activity = activity.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
     this.unreadable = unreadable;
     this.device = snapshot.device;

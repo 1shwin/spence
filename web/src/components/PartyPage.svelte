@@ -501,7 +501,7 @@
   {/if}
 {/snippet}
 
-{#snippet mark(record: string)}{#if fresh.has(record)}<b class="fresh">{fresh.get(record)}</b>{/if}{/snippet}
+{#snippet mark(record: string)}{#if party.waiting.has(record)}<b class="fresh">Not sent yet</b>{:else if fresh.has(record)}<b class="fresh">{fresh.get(record)}</b>{/if}{/snippet}
 
 {#snippet settlementRow(settlement: SavedSettlement)}
   {@const payment = settlement.payment}
@@ -509,7 +509,7 @@
   {@const routes = payment && !moved.length ? paymentRoutes({ ...payment, clears: settlement.clears }) : []}
   <button class="row payment" aria-expanded={open === settlement.id} onclick={() => toggle(settlement.id)}>
     <Marble {...marble(payment?.from ?? settlement.clears[0]!.from)} />
-    <span>{settlementName(settlement)}{#if fresh.has(settlement.id)}<small>{@render mark(settlement.id)}</small>{/if}</span>
+    <span>{settlementName(settlement)}{#if fresh.has(settlement.id) || party.waiting.has(settlement.id)}<small>{@render mark(settlement.id)}</small>{/if}</span>
     {#if payment?.amountPaid}<em>{paidText(settlement, party.info.currency)}</em>{/if}
     <i class="chevron"></i>
   </button>
@@ -528,10 +528,10 @@
       {#if settlement.notes}<p class="notes">{settlement.notes}</p>{/if}
       <div class="choices">
         {#if payment?.amountPaid}
-          <button class="chip" disabled={party.offline} onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
-          <button class="chip" disabled={party.offline} onclick={() => duplicatePayment(settlement)}>Duplicate</button>
+          <button class="chip" disabled={!party.canChange(settlement.id)} onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
+          <button class="chip" onclick={() => duplicatePayment(settlement)}>Duplicate</button>
         {/if}
-        <button class="chip" disabled={party.offline} onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
+        <button class="chip" disabled={!party.canChange(settlement.id)} onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
       </div>
       {@render changesLink(settlement.id)}
     </div>
@@ -569,7 +569,7 @@
       {/if}
       <i class="chevron"></i>
     </button>
-    <button class="chip paid" disabled={party.offline} onclick={() => pay(payment)}
+    <button class="chip paid" onclick={() => pay(payment)}
       aria-label="{payment.amountPaid ? 'Mark as paid' : 'Clear'}: {name(payment.from, true)} to {name(payment.to)}">{payment.amountPaid ? 'Mark paid' : 'Clear'}</button>
   </div>
   {#if open === key}
@@ -587,7 +587,7 @@
       {#if restOfDebt(payment)}<p>{restOfDebt(payment)}</p>{/if}
       {#if payment.amountPaid && payment.to !== party.me}{@render howToPay(payment.to)}{/if}
       {#if payment.amountPaid}
-        <div class="choices"><button class="chip" disabled={party.offline} onclick={() => payOther(payment)}>Record a different amount</button></div>
+        <div class="choices"><button class="chip" onclick={() => payOther(payment)}>Record a different amount</button></div>
       {/if}
     </div>
   {/if}
@@ -629,7 +629,7 @@
       <button class="chip" onclick={() => (managing = {})}>{alone && party.hasEntries ? 'Invite people' : 'Manage'}</button>
     </header>
     {#if party.offline}
-      <p class="offline" role="status" transition:slide={moving}>No connection, so nothing can be changed. Last updated {lastUpdated}.</p>
+      <p class="offline" role="status" transition:slide={moving}>No connection. You can still add expenses and payments, which are sent once you are back online. Last updated {lastUpdated}.</p>
     {/if}
     <Graph bind:this={graph} people={ordered} {scene} {focus} {folded} onfocus={look} onfold={() => rememberGraph((folded = !folded))}>
       {@const shown = (balance > 0 ? '+' : '') + money(balance)}
@@ -698,9 +698,9 @@
                   {/if}
                   {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
                   <div class="choices">
-                    <button class="chip" disabled={party.offline} onclick={() => edit(expense)}>Edit</button>
-                    <button class="chip" disabled={party.offline} onclick={() => duplicate(expense)}>Duplicate</button>
-                    <button class="chip" disabled={party.offline} onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
+                    <button class="chip" disabled={!party.canChange(expense.id)} onclick={() => edit(expense)}>Edit</button>
+                    <button class="chip" onclick={() => duplicate(expense)}>Duplicate</button>
+                    <button class="chip" disabled={!party.canChange(expense.id)} onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
                   </div>
                   {@render changesLink(expense.id)}
                 </div>
@@ -786,7 +786,7 @@
           <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
         {/each}
       </div>
-      <button class="add" aria-label="Add expense or payment" disabled={party.offline} style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
+      <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
     </div>
   </main>
 

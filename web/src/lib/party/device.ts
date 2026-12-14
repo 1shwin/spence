@@ -1,7 +1,7 @@
 import type { Draft, SavedExpense } from '../form/draft';
 import type { PaymentDraft } from '../form/payment';
 import type { Currency } from '../money';
-import type { SavedSettlement } from './codec';
+import { idOf, type Entry, type SavedSettlement } from './codec';
 
 /** Parties opened on this device. Losing this only means opening the link again. */
 export interface KnownParty {
@@ -68,8 +68,44 @@ export function forgetParty(id: string): void {
   savePendingReset(id, null);
   try {
     localStorage.removeItem(lookKey(id));
+    localStorage.removeItem(waitingKey(id));
   } catch {
     // Then nothing was stored either.
+  }
+}
+
+/** Something added without a connection, to be sent later. Like a draft, it is only on this device. */
+export interface Waiting {
+  entry: Entry;
+  /** Who added it. */
+  by: string;
+  /** It was sent but nothing came back, so the server may have it already. */
+  unsure?: boolean;
+}
+
+const waitingKey = (party: string) => `spence.waiting.${party}`;
+
+/** In the order they were added, which is the order to send them in. */
+export function loadWaiting(party: string): Waiting[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(waitingKey(party)) ?? '[]');
+    return Array.isArray(value) ? value.filter((item) => item?.entry?.expense || item?.entry?.settlement) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Adds or replaces one, or given null, removes it. Returns false if it could not be stored. */
+export function changeWaiting(party: string, id: string, item: Waiting | null): boolean {
+  const old = loadWaiting(party);
+  const known = old.some(({ entry }) => idOf(entry) === id);
+  const next = [...old.flatMap((other) => (idOf(other.entry) !== id ? [other] : item ? [item] : [])), ...(item && !known ? [item] : [])];
+  try {
+    if (next.length) localStorage.setItem(waitingKey(party), JSON.stringify(next));
+    else localStorage.removeItem(waitingKey(party));
+    return true;
+  } catch {
+    return false;
   }
 }
 

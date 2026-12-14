@@ -2,7 +2,7 @@
   import { ApiError } from '../lib/party/api';
   import { currencies, currencyName, likelyCurrency } from '../lib/party/currencies';
   import { colourOf, css } from '../lib/party/colours';
-  import { expiryOf, knownParties, readLink, type KnownParty } from '../lib/party/device';
+  import { expiryOf, knownParties, loadWaiting, readLink, type KnownParty } from '../lib/party/device';
   import { Party } from '../lib/party/party.svelte';
   import { dayInText, dayName } from '../lib/party/describe';
   import { formatMoney } from '../lib/form/amount';
@@ -108,10 +108,12 @@
         <nav>
           {#each known as party (party.id)}
             {@const expiry = expiryOf(party)}
+            {@const waiting = loadWaiting(party.id).length}
             <button onclick={() => onopen(party)}>
               <span>
                 {party.name}
                 {#if balanceText(party)}<small>{balanceText(party)}</small>{/if}
+                {#if waiting}<small>{waiting} not sent yet. Open it while online to send {waiting === 1 ? 'it' : 'them'}.</small>{/if}
                 {#if expiry}<small>{expiry.passed ? 'May have been deleted, as it was not used for a long time.' : `May be deleted on ${dayName(expiry.date)}. Open it to keep it.`}</small>{/if}
               </span>
               <i></i>

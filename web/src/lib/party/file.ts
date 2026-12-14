@@ -1,4 +1,4 @@
-import { decodeEntry, decodeMember, decodeParty, encode, type Entry, type MemberInfo, type PartyInfo } from './codec';
+import { decodeEntry, decodeMember, decodeParty, encode, idOf, type Entry, type MemberInfo, type PartyInfo } from './codec';
 
 /** A party as a readable file. Amounts are in the smallest unit, such as paise. */
 export interface PartyFile {
@@ -7,8 +7,6 @@ export interface PartyFile {
   members: (MemberInfo & { id: string })[];
   entries: { id: string; entry: Entry }[];
 }
-
-const idOf = (entry: Entry) => (entry.type === 'expense' ? entry.expense.id : entry.settlement.id);
 
 export function writeFile({ party, retentionDays, members, entries }: Omit<PartyFile, 'entries'> & { entries: Entry[] }): string {
   return JSON.stringify({

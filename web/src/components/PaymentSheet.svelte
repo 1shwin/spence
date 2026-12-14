@@ -46,6 +46,8 @@
   const info = $derived(party.info);
   /** Includes anyone removed from the party who is in this payment. */
   const people = $derived(party.people.filter((person) => party.members.includes(person) || initial.includes(`"${person.id}"`)));
+  /** Without a connection, what is on the server cannot be changed. */
+  const blocked = $derived(before !== undefined && !party.canChange(before.id));
   const foreign = $derived(draft.currency.code !== info.currency.code);
   const result = $derived(evaluatePayment(draft, info.currency));
   const changed = $derived(!before || JSON.stringify(draft) !== JSON.stringify(editPayment(before, info.currency)));
@@ -163,11 +165,12 @@
       <div class="end">
         {#if repeated}<p class="centre">There is already a payment like this one on this day.</p>{/if}
         {#if extra}<p class="centre">That is more than was owed, so {name(draft.to)} will owe {name(draft.from)} {formatMoney(extra, info.currency)}.</p>{/if}
-        {#if party.offline}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>{/if}
+        {#if blocked}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>
+        {:else if party.offline}<p class="centre">No connection. This is kept on your device and sent later.</p>{/if}
         {#if problem}<p class="centre" role="alert">{problem}</p>{/if}
       </div>
       <div class="dock" aria-live="polite">
-        <button class="save" disabled={party.offline || !result.payment || !changed || busy}>{missing || (before ? 'Save changes' : 'Add payment')}</button>
+        <button class="save" disabled={blocked || !result.payment || !changed || busy}>{missing || (before ? 'Save changes' : 'Add payment')}</button>
       </div>
     </form>
   {/if}

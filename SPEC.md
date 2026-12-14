@@ -21,7 +21,7 @@ This is primarily a learning project. When priorities conflict, the higher one w
 - Edit, duplicate, undoable delete, notes, search, activity log
 - Debt graph, per-person breakdown, settling plan, mark as paid, copyable settlement summary
 - Multiple currencies with party-set rates
-- Offline reading, dark mode, export and import of the app's own format
+- Offline reading, adding expenses and payments offline, dark mode, export and import of the app's own format
 - End-to-end encryption
 
 **Later or undecided:** recurring expenses, charts beyond the debt graph, multiple languages, remembering the last split.
@@ -255,7 +255,15 @@ These rules belong in a form module with no user interface, tested separately li
 - Add an equal-split expense in under 10 seconds. Defaults: you paid, everyone is included, today, default currency.
 - From four items on, finished ones fold to a line. The one being worked on stays open.
 - Itemised entry: add items, tap who shared each, enter discount and tax, with a running total per person.
-- Offline: show saved data with a clear notice and disable editing.
+- Offline: show saved data with a clear notice.
+
+### Adding without a connection
+
+- New expenses and payments are kept on the device and sent in order once it is back online. Until then their row says "Not sent yet", and the list of parties says how many are waiting.
+- What was never sent can be edited or deleted freely. What is on the server cannot be changed offline, as someone else may be changing it too.
+- If the connection drops while something is being sent, nobody can tell whether it arrived. It then counts as waiting, but cannot be changed until the server has been asked. IDs come from the device, so sending it again never adds it twice.
+- Two people may record the same payment while offline. Both are kept, and the receiver then owes the difference, where it can be seen and one of them deleted.
+- Like drafts, they are stored on the device unencrypted until they are sent.
 
 ## Privacy and operations
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addExpense, createParty, openManage, unfold } from './helpers';
+import { addExpense, createParty, join, openManage, unfold } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await createParty(page);
@@ -7,18 +7,17 @@ test.beforeEach(async ({ page }) => {
   await addExpense(page, 'Dinner', '1000');
 });
 
-test('a party opens offline, without being editable, and recovers', async ({ page, context }) => {
+test('a party opens offline, without what is saved being editable, and recovers', async ({ page, context }) => {
   const link = page.url();
   await page.waitForTimeout(300); // the copy is written in the background
   await context.setOffline(true);
   await page.goto('/');
   await page.getByRole('button', { name: 'Goa weekend' }).click();
-  await expect(page.getByText('No connection, so nothing can be changed.')).toBeVisible();
+  await expect(page.getByText('No connection. You can still add')).toBeVisible();
   // The last change is in the copy, even though nothing was fetched after it.
   await page.getByRole('button', { name: 'Dinner' }).click();
   await page.screenshot({ path: 'test-results/offline.png' });
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Add expense or payment' })).toBeDisabled();
   await openManage(page);
   await expect(page.getByRole('button', { name: 'Edit Anna' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Share link' })).toBeEnabled();
@@ -28,18 +27,75 @@ test('a party opens offline, without being editable, and recovers', async ({ pag
   await expect(page.getByRole('button', { name: 'Dinner' })).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText('No connection')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Add expense or payment' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Edit Anna' })).toBeHidden();
 });
 
-test('losing the connection while typing keeps the form', async ({ page, context }) => {
-  await page.getByRole('button', { name: 'Add expense or payment' }).click();
+test('what is added offline is kept, and sent later', async ({ page, context, browser }) => {
+  const ben = await join(browser, page.url(), 'Ben');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show Ben' })).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText('No connection')).toBeVisible();
+
+  await addExpense(page, 'Boat', '600');
+  await addExpense(page, 'Mistake', '5');
+  await page.getByRole('button', { name: 'Mistake' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Mistake' })).toBeHidden();
+  await page.getByRole('button', { name: 'Boat' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Amount', { exact: true }).fill('800');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  await page.getByRole('button', { name: 'Mark as paid: Ben to you' }).click();
+  await page.waitForTimeout(300);
+
+  await page.goto('/');
+  await expect(page.getByText('2 not sent yet')).toBeVisible();
+  await page.getByRole('button', { name: /^Goa weekend/ }).click();
+  await expect(page.getByText('Not sent yet')).toHaveCount(2);
+  await page.screenshot({ path: 'test-results/waiting.png' });
+  await context.setOffline(false);
+  await expect(page.getByText('Not sent yet')).toHaveCount(0);
+
+  await ben.reload();
+  await expect(ben.getByRole('button', { name: /^Boat/ })).toContainText('₹800');
+  await expect(ben.getByRole('button', { name: 'You paid Anna' })).toBeVisible();
+  await expect(ben.getByText('You are settled')).toBeVisible();
+  await expect(ben.getByRole('button', { name: 'Mistake' })).toHaveCount(0);
+});
+
+test('an expense whose answer is lost is neither lost nor added twice', async ({ page }) => {
+  // The server saves it, but the connection drops before it can say so.
+  await page.route('**/records/*', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await addExpense(page, 'Boat', '600');
+  await expect(page.getByRole('button', { name: /^Boat/ })).toContainText('Not sent yet');
+  await expect(page.getByText('No connection')).toBeVisible();
+  // Nobody can tell whether it arrived, so it cannot be changed until that is known.
+  await page.getByRole('button', { name: /^Boat/ }).click();
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('Not sent yet')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Dinner/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Boat/ })).toHaveCount(0);
+});
+
+test('an edit made without a connection is kept, but not saved', async ({ page, context }) => {
+  await page.getByRole('button', { name: 'Dinner' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Amount', { exact: true }).fill('250');
   await context.setOffline(true);
   await expect(page.getByText('What you typed is kept')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add expense', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   await context.setOffline(false);
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
-  await expect(page.getByText('Expense added')).toBeVisible();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved')).toBeVisible();
 });
 
 test('forgetting a party leaves nothing on the device', async ({ page }) => {

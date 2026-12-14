@@ -36,6 +36,8 @@ export interface SavedSettlement extends Settlement {
 
 export type Entry = { type: 'expense'; expense: SavedExpense } | { type: 'settlement'; settlement: SavedSettlement };
 
+export const idOf = (entry: Entry): string => (entry.type === 'expense' ? entry.expense.id : entry.settlement.id);
+
 export type Settings = PartyInfo & { retentionDays: number };
 
 export type Action =
