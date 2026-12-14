@@ -23,7 +23,7 @@
   }
   // Load again after a link reset, which signs the others out.
   $effect(() => {
-    if (party.device?.id) load();
+    if (party.device?.id && !party.offline) load();
   });
 
   async function signOut(device: string) {
@@ -64,7 +64,7 @@
       {/each}
     </ul>
     {#if others.length}<p class="dim">A device can come back with the link. To keep someone out, reset the link instead.</p>{/if}
-  {:else}<p class="dim">Loading…</p>{/if}
+  {:else}<p class="dim">{party.offline ? 'Shown when you are online.' : 'Loading…'}</p>{/if}
 </section>
 
 <style>

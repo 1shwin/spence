@@ -93,6 +93,8 @@
 </script>
 
 <Sheet title="Manage party" from="top" {tint} {unsaved} {onclose}>
+  {#if party.offline}<p>No connection, so nothing can be changed.</p>{/if}
+  <fieldset disabled={party.offline}>
   <h2>People</h2>
   <ul>
     {#each party.members as member (member.id)}
@@ -130,6 +132,7 @@
       <p class="dim">They still appear in past expenses.</p>
     </section>
   {/if}
+  </fieldset>
   <section>
     <h2>Invite</h2>
     <p>Anyone with this link can see and change everything in the party. It is also the only key, so keep a copy: if everyone loses it, the party cannot be recovered.</p>
@@ -143,20 +146,23 @@
         <button class="chip" disabled={busy} onclick={() => (resetting = false)}>Cancel</button>
       </div>
     {:else}
-      <button class="chip" onclick={() => (resetting = true)}>Reset link</button>
+      <button class="chip" disabled={party.offline} onclick={() => (resetting = true)}>Reset link</button>
     {/if}
   </section>
   <section>
     <h2>Activity</h2>
     <button class="chip" onclick={onactivity}>See who changed what</button>
   </section>
-  <Devices {party} onmessage={say} />
-  <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />
+  <fieldset disabled={party.offline}>
+    <Devices {party} onmessage={say} />
+    <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />
+  </fieldset>
   <Privacy />
   <p class="status" role="status">{message}</p>
 </Sheet>
 
 <style>
+  fieldset { display: contents; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   li span { flex: 1; }
   li form { flex: 1; }

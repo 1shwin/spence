@@ -373,8 +373,9 @@
           </details>
         {/if}
         {#if reversed.length}<p class="centre">Some of this was already paid, so {joinNames(reversed)}.</p>{/if}
+        {#if party.offline}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>{/if}
         {#if problem}<p class="centre" role="alert">{problem}</p>{/if}
-        <button class="save" disabled={!result.expense || busy || (before && !changed)}>{before ? 'Save changes' : 'Add expense'}</button>
+        <button class="save" disabled={party.offline || !result.expense || busy || (before && !changed)}>{before ? 'Save changes' : 'Add expense'}</button>
       </div>
     </form>
   {/if}

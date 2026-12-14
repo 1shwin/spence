@@ -8,6 +8,7 @@ import {
   decodeEntry, decodeMember, decodeParty, decodeRecord, encode, type Action, type Activity, type Entry, type PartyInfo,
   type SavedSettlement, type Settings,
 } from './codec';
+import { deleteCopy, loadCopy, saveCopy } from './copies';
 import { nextColour } from './colours';
 import { forgetParty, knownParties, pendingReset, rememberParty, savePendingReset } from './device';
 import { newId, newSecret } from './ids';
@@ -32,6 +33,10 @@ export class Party {
   status = $state<Status>('loading');
   info = $state.raw<PartyInfo>({ name: '', currency: { code: 'USD', decimals: 2 }, rates: {}, rounding: 'off' });
   retentionDays = $state(90);
+  /** True while the server cannot be reached. Everything can be read but not changed. */
+  offline = $state(false);
+  /** When what is shown came from the server. */
+  updated = $state(0);
   #version = 0;
   /** Everyone who was ever in the party, so that past expenses can still name them. */
   people = $state.raw<Member[]>([]);
@@ -42,6 +47,8 @@ export class Party {
   activity = $state.raw<Activity[]>([]);
   #entries = $state.raw<ReadonlyMap<string, StoredEntry>>(new Map());
   #vault: Vault | null = null;
+  /** What the server last sent, for the copy on this device. */
+  #snapshot: Snapshot | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #saving = 0;
 
@@ -108,19 +115,42 @@ export class Party {
   /** Fetches the latest state. */
   refresh(): Promise<void> {
     return this.#inOrder(async () => {
+      // On a slow connection, show the copy on this device while waiting.
+      const slow = this.status === 'loading' ? setTimeout(() => this.#showCopy(), 1500) : undefined;
       try {
         const vault = await this.#unlock();
         await this.#apply(await api.get(this.id, vault.token), vault);
+        this.offline = false;
       } catch (error) {
         const denied = error instanceof LockedError || (error instanceof ApiError && error.failure === 'denied');
         if (denied) {
-          if (!(await this.#finishReset())) this.status = 'denied';
+          if (!(await this.#finishReset())) {
+            this.status = 'denied';
+            if (error instanceof ApiError) await deleteCopy(this.id);
+          }
         } else if (this.status === 'loading') {
+          if (error instanceof ApiError && (await this.#showCopy())) return;
           // Once open, keep showing what we have if a later refresh fails.
           this.status = error instanceof ApiError ? 'offline' : error instanceof InsecureError ? 'insecure' : 'unreadable';
+        } else if (error instanceof ApiError && error.failure === 'offline') {
+          this.offline = true;
         }
+      } finally {
+        clearTimeout(slow);
       }
     });
+  }
+
+  /** Opens the copy on this device, unless the server has answered meanwhile. */
+  async #showCopy(): Promise<boolean> {
+    try {
+      const [vault, copy] = await Promise.all([this.#unlock(), loadCopy(this.id)]);
+      if (!copy || this.status !== 'loading') return this.status === 'ready';
+      await this.#apply(copy.snapshot, vault, copy.saved);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async #unlock(): Promise<Vault> {
@@ -262,6 +292,7 @@ export class Party {
   async leaveDevice(): Promise<void> {
     if (this.device) await api.signOut(this.id, this.device.id);
     forgetParty(this.id);
+    await deleteCopy(this.id);
   }
 
   /**
@@ -384,6 +415,7 @@ export class Party {
       const { activity, sealed } = await this.#log(vault, action);
       const saved = await send(await vault.seal(kind, id, text), sealed);
       this.activity = [activity, ...this.activity];
+      this.#updateCopy(kind, saved, sealed);
       return saved;
     } catch (error) {
       if (isConflict(error)) {
@@ -392,6 +424,20 @@ export class Party {
       }
       throw error;
     }
+  }
+
+  #updateCopy(kind: Kind, saved: RemoteEntry, log: Log): void {
+    const old = this.#snapshot;
+    if (!old) return;
+    const replace = <T extends RemoteEntry>(entries: T[]) => [...entries.filter((entry) => entry.id !== saved.id), saved as T];
+    this.#snapshot = {
+      ...old,
+      ...(kind === 'party' && { party: saved as RemoteParty }),
+      ...(kind === 'member' && { members: replace(old.members) }),
+      records: [...(kind === 'record' ? replace(old.records) : old.records), { ...log, version: 1, deleted: false }],
+    };
+    this.updated = Date.now();
+    void saveCopy(this.id, { snapshot: this.#snapshot, saved: this.updated });
   }
 
   async #log(vault: Vault, action: Action, by = this.me): Promise<{ activity: Activity; sealed: Log }> {
@@ -440,7 +486,7 @@ export class Party {
   }
 
   /** Shows what the server sent, unless something is being saved, which it could overwrite. */
-  async #apply(snapshot: Snapshot, vault: Vault): Promise<void> {
+  async #apply(snapshot: Snapshot, vault: Vault, saved?: number): Promise<void> {
     const info = decodeParty(await vault.unseal('party', this.id, snapshot.party.payload));
     const members = (await Promise.all(snapshot.members.map(async ({ id, version, payload }) =>
       ({ id, version, ...decodeMember(await vault.unseal('member', id, payload)) })))).sort(byColour);
@@ -458,6 +504,11 @@ export class Party {
     }));
     // Decrypting takes a moment, so check only now.
     if (this.#saving) return;
+    // The server's answer may have come first.
+    if (saved !== undefined && this.status !== 'loading') return;
+    this.offline = saved !== undefined;
+    this.updated = saved ?? Date.now();
+    this.#snapshot = snapshot;
     this.info = info;
     this.#version = snapshot.party.version;
     this.retentionDays = snapshot.party.retentionDays;
@@ -470,5 +521,7 @@ export class Party {
     const present = this.members.some((member) => member.id === snapshot.device?.memberId);
     this.status = present ? 'ready' : 'join';
     if (present) this.#remember();
+    // Someone who has not joined, or was signed out, should leave nothing behind.
+    if (saved === undefined) void (present ? saveCopy(this.id, { snapshot, saved: this.updated }) : deleteCopy(this.id));
   }
 }

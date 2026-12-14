@@ -125,7 +125,7 @@
           {/each}
           {#if 'record' in action && action.before}
             {@const earlier = action.before}
-            <button class="chip" disabled={busy} onclick={() => restore(action.record, earlier)}>Restore the version before this</button>
+            <button class="chip" disabled={busy || party.offline} onclick={() => restore(action.record, earlier)}>Restore the version before this</button>
           {/if}
         </div>
       {/if}

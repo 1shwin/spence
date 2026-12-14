@@ -9,7 +9,8 @@
     <li>how many people, devices, expenses and payments a party has, how large they are, and which device belongs to which person, but no names</li>
     <li>the day each device and party was last used, and how long the party is kept</li>
   </ul>
-  <p>They also send you the app itself. Someone dishonest could change it to read your data, so only use a server you trust, or run your own.</p>
+  <p>For offline use, each party you open is also kept on your device, along with its link. “Forget this party” removes both.</p>
+  <p>Whoever runs it also sends you the app itself. Someone dishonest could change it to read your data, so only use a server you trust, or run your own.</p>
 </details>
 
 <style>

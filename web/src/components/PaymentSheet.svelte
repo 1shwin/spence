@@ -143,8 +143,9 @@
       <div class="end">
         {#if repeated}<p class="centre">There is already a payment like this one on this day.</p>{/if}
         {#if extra}<p class="centre">That is more than was owed, so {name(draft.to)} will owe {name(draft.from)} {formatMoney(extra, info.currency)}.</p>{/if}
+        {#if party.offline}<p class="centre">No connection. What you typed is kept, so you can save it later.</p>{/if}
         {#if problem}<p class="centre" role="alert">{problem}</p>{/if}
-        <button class="save" disabled={!result.payment || !changed || busy}>{before ? 'Save changes' : 'Add payment'}</button>
+        <button class="save" disabled={party.offline || !result.payment || !changed || busy}>{before ? 'Save changes' : 'Add payment'}</button>
       </div>
     </form>
   {/if}

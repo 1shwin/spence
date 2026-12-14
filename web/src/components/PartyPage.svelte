@@ -64,6 +64,12 @@
   let graph = $state<Graph>();
   let listBox = $state<HTMLDivElement>();
 
+  const lastUpdated = $derived.by(() => {
+    const at = new Date(party.updated);
+    const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return at.toDateString() === new Date().toDateString() ? `at ${time}`
+      : `on ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} at ${time}`;
+  });
   const who = $derived(focus ?? party.me);
   const balance = $derived(party.balances.get(who) ?? 0);
   const money = (amount: number) => formatMoney(amount, party.info.currency);
@@ -176,11 +182,13 @@
     const timer = setInterval(refresh, 20_000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
     return () => {
       clearInterval(timer);
       clearTimeout(toastTimer);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
     };
   });
 
@@ -424,10 +432,10 @@
       {@render changesLink(settlement.id)}
       <div class="actions">
         {#if payment?.amountPaid}
-          <button class="quiet" onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
-          <button class="quiet" onclick={() => duplicatePayment(settlement)}>Duplicate</button>
+          <button class="quiet" disabled={party.offline} onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
+          <button class="quiet" disabled={party.offline} onclick={() => duplicatePayment(settlement)}>Duplicate</button>
         {/if}
-        <button class="quiet" onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
+        <button class="quiet" disabled={party.offline} onclick={() => remove(settlement.id, payment?.amountPaid ? 'Payment deleted' : 'Debts put back')}>{payment?.amountPaid ? 'Delete' : 'Undo'}</button>
       </div>
     </div>
   {/if}
@@ -446,7 +454,7 @@
         <em>{money(payment.amountCleared)}</em>
       {/if}
     </button>
-    <button class="paid" onclick={() => pay(payment)}
+    <button class="paid" disabled={party.offline} onclick={() => pay(payment)}
       aria-label="{payment.amountPaid ? 'Mark as paid' : 'Clear'}: {name(payment.from, true)} to {name(payment.to)}">{payment.amountPaid ? 'Mark paid' : 'Clear'}</button>
   </div>
   {#if open === key}
@@ -498,6 +506,9 @@
       <button class="party" onclick={onhome} aria-label="All parties, now in {party.info.name}">{party.info.name}</button>
       <button class="quiet" onclick={() => (managing = true)}>{party.members.length > 1 ? 'Manage' : 'Invite people'}</button>
     </header>
+    {#if party.offline}
+      <p class="offline" role="status" transition:slide={moving}>No connection, so nothing can be changed. Last updated {lastUpdated}.</p>
+    {/if}
     <div class="balance">
       <span class="dim">
         {name(who, true)}
@@ -555,9 +566,9 @@
                   {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
                   {@render changesLink(expense.id)}
                   <div class="actions">
-                    <button class="quiet" onclick={() => edit(expense)}>Edit</button>
-                    <button class="quiet" onclick={() => duplicate(expense)}>Duplicate</button>
-                    <button class="quiet" onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
+                    <button class="quiet" disabled={party.offline} onclick={() => edit(expense)}>Edit</button>
+                    <button class="quiet" disabled={party.offline} onclick={() => duplicate(expense)}>Duplicate</button>
+                    <button class="quiet" disabled={party.offline} onclick={() => remove(expense.id, 'Expense deleted')}>Delete</button>
                   </div>
                 </div>
               {/if}
@@ -612,7 +623,7 @@
           {#each party.plan.loops as loop (loop.map((d) => d.from).join())}
             <div class="split" transition:slide={moving}>
               <p class="row loop">{list(loop.map((debt, i) => name(debt.from, i === 0)))} owe each other {money(loop[0]!.amount)} in a circle, so it cancels out.</p>
-              <button class="paid" onclick={() => settle(null, loop, 'Debts cancelled out')}>Clear</button>
+              <button class="paid" disabled={party.offline} onclick={() => settle(null, loop, 'Debts cancelled out')}>Clear</button>
             </div>
           {/each}
         {/if}
@@ -640,7 +651,7 @@
           <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
         {/each}
       </div>
-      <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
+      <button class="add" aria-label="Add expense or payment" disabled={party.offline} style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
     </div>
   </main>
 
@@ -667,6 +678,7 @@
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .party { min-height: 44px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
+  .offline { margin: 4px 0; padding: 10px 14px; border-radius: 14px; background: var(--fill); font-size: 15px; }
   header .quiet { flex: none; }
   .big { font-size: clamp(34px, 12vw, 46px); font-weight: 700; letter-spacing: -0.03em; }
   /* As wide as the screen, with its contents in line with the page. */
