@@ -143,7 +143,7 @@ Arrows move and merge; they never fade in or out:
 - Where space is short, as for each item on a bill, only the people already chosen are shown. Tapping them opens the rest.
 - The payment form offers the likely amounts and says what each one is: the payment suggested in Settle up, or only the debt between those two people.
 - Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls just enough to show all of it.
-- The tabs and the plus button are a flat bar along the bottom edge. Nothing sticks out of it, so the list above is never covered.
+- The tabs are a flat bar along the bottom edge, beside a taller plus button. The rest of the screen is for content.
 - A choice between a few options is one grey track with a marker that slides. Every other button is the same grey pill, apart from one main button per screen.
 - What can be undone happens straight away and offers Undo. What cannot asks first, with a red button. Red is used for nothing else that can be pressed.
 - The save button stays in reach, and says what is missing until the form can be saved.

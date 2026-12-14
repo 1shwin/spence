@@ -301,7 +301,7 @@
       if (!listBox) return;
       const box = listBox.getBoundingClientRect();
       const above = target.getBoundingClientRect().top - box.top - (pinned?.getBoundingClientRect().height ?? 0);
-      const below = details.getBoundingClientRect().bottom - box.bottom + 12;
+      const below = details.getBoundingClientRect().bottom - box.bottom + 84;
       const distance = Math.min(above, Math.max(0, below));
       const left = end - last;
       listBox.scrollTop += left > 0 && now < end ? distance * Math.max(0, (now - last) / left) : distance;
@@ -847,13 +847,13 @@
     background: var(--fill);
   }
   .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-left: -12px; }
-  .tabs button { height: 62px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color var(--quick); }
+  .tabs button { height: 54px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color var(--quick); }
   .tabs [aria-pressed='true'] { color: var(--ink); }
   .marker { position: absolute; inset: 0 auto auto 0; width: 33.333%; height: 3px; transition: transform calc(var(--normal) * 1.8) var(--spring); }
   .marker::before { content: ''; position: absolute; inset: 0 14px; border-radius: 0 0 3px 3px; background: var(--ink); }
   .list {
     flex: 1; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: none;
-    margin: 0 -8px; padding: 0 8px 24px;
+    margin: 0 -8px; padding: 0 8px 84px;
   }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
@@ -915,9 +915,9 @@
   .empty { padding: 34px 10px; text-align: center; }
   .start { display: grid; gap: 14px; justify-items: center; }
   .notice { padding: 10px 0; font-size: 15px; }
-  .toasts { position: absolute; inset: auto 20px calc(76px + env(safe-area-inset-bottom)); pointer-events: none; }
-  .add { position: relative; flex: none; align-self: center; width: 50px; height: 50px; border-radius: 50%; transition: scale var(--normal) var(--spring); }
+  .toasts { position: absolute; inset: auto 20px calc(82px + env(safe-area-inset-bottom)); pointer-events: none; }
+  .add { position: relative; flex: none; width: 66px; height: 66px; margin: -18px 0 6px; border-radius: 50%; transition: scale var(--normal) var(--spring); }
   .add:active { scale: 0.9; }
-  .add::before, .add::after { content: ''; position: absolute; left: 15px; right: 15px; top: 23.5px; height: 3px; border-radius: 2px; background: currentColor; }
+  .add::before, .add::after { content: ''; position: absolute; left: 21px; right: 21px; top: 31.5px; height: 3px; border-radius: 2px; background: currentColor; }
   .add::after { rotate: 90deg; }
 </style>
