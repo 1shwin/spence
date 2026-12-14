@@ -191,3 +191,43 @@ func TestReopenKeepsData(t *testing.T) {
 		st.Close()
 	}
 }
+
+func TestReset(t *testing.T) {
+	st, _, cookie := newStore(t)
+	ben := "Ben"
+	other, err := st.Join(partyID, token, "ben", &ben, "")
+	check(t, err, nil)
+	_, err = st.SaveRecord(partyID, Record{Entry{"r", 0, "lunch"}, true})
+	check(t, err, nil)
+	old, err := st.Snapshot(partyID)
+	check(t, err, nil)
+
+	// Anything missing, repeated or out of date must leave the party untouched.
+	missing, repeated, stale := old, old, old
+	missing.Records = nil
+	repeated.Members = []Entry{old.Members[0], old.Members[0]}
+	stale.Records = []Record{{Entry{"r", 9, "lunch"}, true}}
+	for _, bad := range []Snapshot{missing, repeated, stale} {
+		_, err = st.Reset(partyID, anna, "new", bad)
+		check(t, err, ErrConflict)
+	}
+	check(t, st.CheckToken(partyID, token), nil)
+	check(t, authenticate(st, other), nil)
+
+	next := old
+	next.Party.Payload = "new trip"
+	next.Records = []Record{{Entry{"r", 1, "new lunch"}, false}}
+	fresh, err := st.Reset(partyID, anna, "new", next)
+	check(t, err, nil)
+	check(t, st.CheckToken(partyID, token), ErrDenied)
+	check(t, st.CheckToken(partyID, "new"), nil)
+	check(t, authenticate(st, cookie), ErrDenied)
+	check(t, authenticate(st, other), ErrDenied)
+	check(t, authenticate(st, fresh), nil)
+	got, err := st.Snapshot(partyID)
+	check(t, err, nil)
+	record := got.Records[0]
+	if got.Party.Payload != "new trip" || record.Payload != "new lunch" || record.Version != 2 || !record.Deleted {
+		t.Fatalf("unexpected party after a reset: %+v", got)
+	}
+}

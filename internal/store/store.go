@@ -303,6 +303,72 @@ func (s *Store) SaveRecord(partyID string, record Record) (Record, error) {
 	return saved, err
 }
 
+// Reset replaces a party's token and every payload, and signs out all devices
+// before signing in a new one for memberID. The snapshot must hold everything in
+// the party at its current version, or nothing changes and it returns ErrConflict.
+func (s *Store) Reset(partyID, memberID, token string, snapshot Snapshot) (cookie string, err error) {
+	err = s.inTx(func(tx *sql.Tx) error {
+		result, err := tx.Exec(
+			`UPDATE parties SET token_hash = ?, payload = ?, version = version + 1 WHERE id = ? AND version = ?`,
+			hashSecret(token), snapshot.Party.Payload, partyID, snapshot.Party.Version)
+		if err != nil {
+			return err
+		}
+		if found, err := changed(result); err != nil {
+			return err
+		} else if !found {
+			return ErrConflict
+		}
+		records := make([]Entry, len(snapshot.Records))
+		for i, record := range snapshot.Records {
+			records[i] = record.Entry
+		}
+		if err := replaceAll(tx, "members", partyID, snapshot.Members); err != nil {
+			return err
+		}
+		if err := replaceAll(tx, "records", partyID, records); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM devices WHERE party_id = ?`, partyID); err != nil {
+			return err
+		}
+		cookie, err = s.addDevice(tx, partyID, memberID, nil)
+		return err
+	})
+	return cookie, err
+}
+
+// replaceAll replaces every payload in a table. table is never user input.
+func replaceAll(tx *sql.Tx, table, partyID string, entries []Entry) error {
+	var count int
+	if err := tx.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %s WHERE party_id = ?`, table), partyID).
+		Scan(&count); err != nil {
+		return err
+	}
+	if count != len(entries) {
+		return ErrConflict
+	}
+	update, err := tx.Prepare(fmt.Sprintf(
+		`UPDATE %s SET payload = ?, version = version + 1 WHERE party_id = ? AND id = ? AND version = ?`, table))
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	for _, entry := range entries {
+		// An entry listed twice fails too, as its version has already gone up.
+		result, err := update.Exec(entry.Payload, partyID, entry.ID, entry.Version)
+		if err != nil {
+			return err
+		}
+		if found, err := changed(result); err != nil {
+			return err
+		} else if !found {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
 // Devices lists the devices that are still signed in.
 func (s *Store) Devices(partyID string) ([]Device, error) {
 	devices := []Device{}

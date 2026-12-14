@@ -237,3 +237,20 @@ func TestClientIP(t *testing.T) {
 		}
 	}
 }
+
+func TestReset(t *testing.T) {
+	h := newHarness(t, nil)
+	cookie := h.create()
+	fresh := strings.Repeat("n", 43)
+	body := func(token string) string {
+		return `{"token":"` + token + `","party":{"version":1,"payload":"x"},"members":[{"id":"` + memberID +
+			`","version":1,"payload":"y"}],"records":[]}`
+	}
+	h.send(401, "POST", base+"/reset", body(fresh), "Authorization: Bearer "+token) // the link alone cannot
+	h.send(400, "POST", base+"/reset", body("short"), cookie)
+	next := cookieHeader(h.send(200, "POST", base+"/reset", body(fresh), cookie))
+	h.send(409, "POST", base+"/reset", body(fresh), next)
+	h.send(401, "GET", base, "", cookie, "Authorization: Bearer "+token)
+	h.send(200, "GET", base, "", next)
+	h.send(200, "GET", base, "", "Authorization: Bearer "+fresh)
+}

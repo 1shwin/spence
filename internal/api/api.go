@@ -19,6 +19,7 @@ const (
 	cookieName       = "spence_device"
 	maxPayload       = 32 << 10
 	maxBody          = 256 << 10 // leaves room for JSON escaping
+	maxResetBody     = 32 << 20  // the whole party
 	minRetentionDays = 7
 	maxRetentionDays = 730
 )
@@ -67,6 +68,7 @@ func New(st *store.Store, web fs.FS, config Config, log *slog.Logger) http.Handl
 	mux.HandleFunc("PUT /api/parties/{party}", s.write(s.saveParty))
 	mux.HandleFunc("PUT /api/parties/{party}/members/{id}", s.write(s.saveMember))
 	mux.HandleFunc("PUT /api/parties/{party}/records/{id}", s.write(s.saveRecord))
+	mux.HandleFunc("POST /api/parties/{party}/reset", s.write(s.reset))
 	mux.HandleFunc("GET /api/parties/{party}/devices", s.device(s.listDevices))
 	mux.HandleFunc("DELETE /api/parties/{party}/devices/{id}", s.write(s.removeDevice))
 
@@ -240,6 +242,44 @@ func (s *server) saveRecord(w http.ResponseWriter, r *http.Request, _ store.Devi
 		Deleted: body.Deleted,
 	})
 	s.sendSaved(w, saved, err)
+}
+
+// reset gives the party a new link. The client sends everything again, because
+// only it can encrypt the party with the new key.
+func (s *server) reset(w http.ResponseWriter, r *http.Request, device store.Device) {
+	var body struct {
+		Token string `json:"token"`
+		store.Snapshot
+	}
+	// A large party can take a while to upload over a slow connection.
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(2 * time.Minute))
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3 * time.Minute))
+	if !decodeUpTo(w, r, &body, maxResetBody) {
+		return
+	}
+	valid := tokenPattern.MatchString(body.Token) && validPayload(body.Party.Payload)
+	for _, member := range body.Members {
+		valid = valid && validPayload(member.Payload)
+	}
+	for _, record := range body.Records {
+		valid = valid && validPayload(record.Payload)
+	}
+	if !valid {
+		writeError(w, http.StatusBadRequest, "invalid")
+		return
+	}
+	partyID := r.PathValue("party")
+	cookie, err := s.store.Reset(partyID, device.MemberID, body.Token, body.Snapshot)
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "conflict")
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.setCookie(w, partyID, cookie)
+	s.sendSignedIn(w, http.StatusOK, partyID, cookie)
 }
 
 func (s *server) listDevices(w http.ResponseWriter, r *http.Request, device store.Device) {
@@ -423,7 +463,11 @@ func secured(next http.Handler) http.Handler {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, into any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	return decodeUpTo(w, r, into, maxBody)
+}
+
+func decodeUpTo(w http.ResponseWriter, r *http.Request, into any, limit int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(into)
 	if err == nil {
