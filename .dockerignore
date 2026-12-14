@@ -1,0 +1,9 @@
+.git
+.claude
+**/node_modules
+web/dist/*
+!web/dist/.gitkeep
+web/test-results
+*.db
+*.db-*
+.env*

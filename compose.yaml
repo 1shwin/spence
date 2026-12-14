@@ -1,0 +1,24 @@
+# Set your domain first: echo "SPENCE_DOMAIN=spence.example.com" > .env
+services:
+  spence:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      SPENCE_TRUST_PROXY: "true"
+    volumes:
+      - data:/data
+
+  # Gets and renews an HTTPS certificate by itself.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${SPENCE_DOMAIN:?set it in .env} --to spence:8080
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - certificates:/data
+
+volumes:
+  data:
+  certificates:

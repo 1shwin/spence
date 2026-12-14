@@ -2,9 +2,13 @@
 
 A privacy-first, mobile-first way to split expenses. No login, and easy to self-host.
 
-Spence is in early development. You can create a party, share its link, split expenses equally, by shares, by amount or item by item, and settle up. Offline reading, export and the activity log are still to come. See [SPEC.md](SPEC.md) for the plan.
+Spence is in early development. You can create a party, share its link, split expenses equally, by shares, by amount or item by item, settle up, see who changed what, read everything offline, and export or import a party. See [SPEC.md](SPEC.md) for the design.
 
 Everything in a party is encrypted on your device with a key that is only in its link. The server still sees IP addresses, timing, and the number and size of entries. It also serves the app itself, so you have to trust whoever runs it not to change the code.
+
+## Host it
+
+See [Self-hosting](docs/self-hosting.md), which uses Docker and sets up HTTPS for you.
 
 ## Run it
 
