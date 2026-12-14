@@ -2,7 +2,7 @@
   import { slide } from 'svelte/transition';
   import { amountProblem, amountText, formatMoney, symbolOf } from '../lib/form/amount';
   import {
-    blankItem, editDraft, evaluate, matchTotalToAmounts, removeItem, restForItem, itemsTotal, scaleAmountsToTotal, setAdjustment, setAmount,
+    blankItem, editDraft, evaluate, fillSubtotal, matchTotalToAmounts, removeItem, restForItem, itemsTotal, scaleAmountsToTotal, setAdjustment, setAmount,
     setCurrency, setItem, setMethod, setPaid, setPayer, setShares, setSubtotal, toggleItemMember, toggleMember,
     togglePayer, type Draft, type Issue, type Method, type SavedExpense,
   } from '../lib/form/draft';
@@ -65,6 +65,8 @@
   /** Without a connection, what is on the server cannot be changed. */
   const blocked = $derived(before !== undefined && !party.canChange(before.id));
   const foreign = $derived(currency.code !== info.currency.code);
+  /** The same, with the amount worked out if nobody typed it. */
+  const filled = $derived(fillSubtotal(draft));
   const result = $derived(evaluate(draft, info.currency, info.rounding));
   const changed = $derived(JSON.stringify(result.expense) !== JSON.stringify(before ?? null));
   const unsaved = $derived(recovered || JSON.stringify(draft) !== initial);
@@ -82,8 +84,6 @@
   const hasAll = (selected: string[]) => ids.every((id) => selected.includes(id));
   const isEveryone = (selected: string[]) => selected.length === ids.length && hasAll(selected);
   const toggleAll = (selected: string[]) => (hasAll(selected) ? [] : [...new Set([...selected, ...ids])]);
-  /** In a large group, only who paid is shown until it is opened. */
-  const CROWD = 10;
   /** A fixed discount or tax as a percentage of what it applies to, such as "about 8.33%". */
   function percentOf(bill: Bill, kind: 'discount' | 'tax'): string {
     const base = kind === 'tax' ? bill.subtotal - bill.discount : bill.subtotal;
@@ -98,7 +98,7 @@
   /** Everyone typed an amount, so only a person can decide which number is wrong. */
   const allTyped = $derived(draft.members.every((id) => draft.amounts[id]?.trim()));
   const scaled = $derived(scaling && unassigned ? scaleAmountsToTotal(draft) : null);
-  const rest = $derived(draft.method === 'itemised' ? restForItem(draft) : null);
+  const rest = $derived(draft.method === 'itemised' ? restForItem(filled) : null);
   const sum = $derived(matchTotalToAmounts(draft).subtotal);
 
   const each = $derived.by(() => {
@@ -295,8 +295,8 @@
       onmine={() => { before = theirs!; theirs = null; save(); }} ontheirs={discard} />
   {:else}
     <form class="entry" class:arriving={swapped} onsubmit={save} novalidate>
-      <SumField {info} {currency} rate={draft.rate} value={draft.subtotal} {converted} autofocus={!before}
-        placeholder={draft.method === 'itemised' ? amountText(itemsTotal(draft), currency) : '0'}
+      <SumField {info} {currency} rate={draft.rate} value={draft.subtotalFrom ? '' : draft.subtotal} {converted} autofocus={!before}
+        placeholder={filled.subtotal || (draft.method === 'itemised' ? amountText(itemsTotal(draft), currency) : '0')}
         amountError={errorIn('total')} rateError={errorIn('rate')}
         onvalue={(text) => (draft = setSubtotal(draft, text))}
         oncurrency={(choice, rate) => (draft = setCurrency(draft, choice, rate))}
@@ -321,8 +321,7 @@
           <button type="button" class="chip" onclick={() => (several ? onePayer() : (several = true))}>{several ? 'One person' : 'Several people'}</button>
         {/if}
       </div>
-      <PeoplePicker members={people} me={party.me} label="Paid by" selected={draft.payers.map((payer) => payer.member)} ontoggle={choosePayer} multiple={several}
-        folding={people.length > CROWD} />
+      <PeoplePicker members={people} me={party.me} label="Paid by" selected={draft.payers.map((payer) => payer.member)} ontoggle={choosePayer} multiple={several} />
       {#if draft.payers.length > 1}
         <div transition:slide={moving}>
           {#each draft.payers as payer (payer.member)}
@@ -412,7 +411,7 @@
           </div>
         {/each}
         <button type="button" class="chip" onclick={addItem}>Add item</button>
-        {#if unassigned && itemsTotal(draft)}
+        {#if unassigned && draft.subtotal && itemsTotal(draft)}
           <button type="button" class="chip" onclick={() => (draft = setSubtotal(draft, ''))}>Make the amount {money(itemsTotal(draft))}</button>
         {/if}
         {#if result.shares.size}

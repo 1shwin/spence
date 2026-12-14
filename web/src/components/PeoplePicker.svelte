@@ -5,7 +5,7 @@
   import type { Member } from '../lib/party/party.svelte';
   import Marble from './Marble.svelte';
 
-  let { members, me, selected, label, multiple = false, folding = false, empty = 'Choose who', open = $bindable(!folding || !selected.some(Boolean)), onall, ontoggle }: {
+  let { members, me, selected, label, multiple = false, folding = false, empty = '', open = $bindable(!folding), onall, ontoggle }: {
     members: Member[];
     me: string;
     selected: string[];
@@ -44,7 +44,7 @@
   <div class="people" role="group" aria-label={label} transition:slide={moving}>
     {#each members as member (member.id)}
       {@const on = selected.includes(member.id)}
-      <button type="button" class="person" aria-pressed={on} onclick={() => { ontoggle(member.id); if (folding && !multiple) open = false; }}>
+      <button type="button" class="person" aria-pressed={on} onclick={() => ontoggle(member.id)}>
         <span class="face"><Marble name={member.name} colour={member.colour} size={folding ? 38 : 46} />{#if multiple && on}<b aria-hidden="true"></b>{/if}</span>
         {member.id === me ? 'You' : member.name}
       </button>

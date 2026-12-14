@@ -33,10 +33,10 @@ export interface Draft {
   currency: Currency;
   rate: string;
   method: Method;
-  /** The bill before discount and tax. If empty, an itemised bill adds up its items. */
+  /** The bill before discount and tax. If empty, `fillSubtotal` works it out. */
   subtotal: string;
-  /** True while `subtotal` was filled in from the items and not typed. */
-  subtotalFromItems: boolean;
+  /** The split method `subtotal` was carried over from, or null if it was typed. */
+  subtotalFrom: Method | null;
   members: MemberId[];
   amounts: Record<MemberId, string>;
   shares: Record<MemberId, number>;
@@ -83,7 +83,7 @@ export function newDraft(init: {
 }): Draft {
   return {
     id: init.id, created: init.created, title: '', notes: '', date: init.date,
-    currency: init.currency, rate: '', method: 'equal', subtotal: '', subtotalFromItems: false,
+    currency: init.currency, rate: '', method: 'equal', subtotal: '', subtotalFrom: null,
     members: [...init.members], amounts: {}, shares: {}, items: [], discount: null, tax: null,
     payers: [{ member: init.payer, amount: '' }],
   };
@@ -152,7 +152,7 @@ export function duplicateDraft(
 }
 
 export function setSubtotal(draft: Draft, subtotal: string): Draft {
-  return { ...draft, subtotal, subtotalFromItems: false };
+  return { ...draft, subtotal, subtotalFrom: null };
 }
 
 /** Adds or removes someone. A typed amount stays with them in case they come back. */
@@ -197,21 +197,13 @@ export function setPaid(draft: Draft, member: MemberId, amount: string): Draft {
  * tax is never charged on top of a total that already includes it.
  */
 export function setMethod(draft: Draft, method: Method): Draft {
-  if (draft.method === 'itemised' && method !== 'itemised' && (!draft.subtotal || draft.subtotalFromItems)) {
-    const amounts = draft.items.map((item) => parseAmount(item.amount, draft.currency));
-    const known = amounts.every((amount) => 'value' in amount);
-    const sum = amounts.reduce((total, amount) => total + ('value' in amount ? amount.value : 0), 0);
-    return {
-      ...draft, method,
-      subtotal: known && sum > 0 ? amountText(sum, draft.currency) : '',
-      subtotalFromItems: true,
-    };
+  if (method === draft.method) return draft;
+  // Items add up on their own, and so does a split that the figure came from.
+  if (draft.subtotalFrom && (method === 'itemised' || method === draft.subtotalFrom)) {
+    return { ...draft, method, subtotal: '', subtotalFrom: null };
   }
-  // A figure that came from the items goes back to being calculated from them.
-  if (method === 'itemised' && draft.subtotalFromItems) {
-    return { ...draft, method, subtotal: '', subtotalFromItems: false };
-  }
-  return { ...draft, method };
+  const sum = method === 'itemised' || (draft.subtotal && !draft.subtotalFrom) ? null : splitTotal(draft);
+  return sum ? { ...draft, method, subtotal: amountText(sum, draft.currency), subtotalFrom: draft.method } : { ...draft, method };
 }
 
 export const blankItem = (): DraftItem => ({ name: '', amount: '', sharedBy: [] });
@@ -225,7 +217,83 @@ export function itemsTotal(draft: Draft): number {
   }, 0);
 }
 
-/** If the bill's amount is typed and one item has no amount, that item takes the rest. */
+/** What the split adds up to, or null unless every amount in it is typed. */
+function splitTotal(draft: Draft): number | null {
+  if (draft.method === 'amounts') return addUp(draft.members.map((member) => draft.amounts[member] ?? ''), draft.currency);
+  if (draft.method !== 'itemised') return null;
+  return addUp(draft.items.filter((item) => !isBlank(item)).map((item) => item.amount), draft.currency);
+}
+
+/** Adds up typed amounts, or returns null if there are none or one is missing. */
+function addUp(texts: string[], currency: Currency): number | null {
+  let sum = 0;
+  for (const text of texts) {
+    const amount = parseAmount(text, currency);
+    if (!('value' in amount)) return null;
+    sum += amount.value;
+  }
+  return texts.length ? sum : null;
+}
+
+/**
+ * Works out the subtotal if nobody typed it, from what each person paid or from the
+ * split. If both are complete but disagree, it stays empty. A typed one is returned as it is.
+ */
+export function fillSubtotal(draft: Draft): Draft {
+  if (draft.subtotal.trim() && !draft.subtotalFrom) return draft;
+  const fill = (amount: number) => ({ ...draft, subtotal: amountText(amount, draft.currency) });
+  const split = splitTotal(draft);
+  // A lone payer's amount follows the total, so it says nothing about it.
+  const paid = draft.payers.length > 1 ? addUp(draft.payers.map((payer) => payer.amount), draft.currency) : null;
+  const totalOf = paid && billTotals(draft);
+  if (!totalOf) return split === null ? draft : fill(split);
+  if (split !== null) {
+    const total = totalOf(split);
+    if (total === paid) return fill(split);
+    // More items may still be added, but amounts are already complete.
+    if (draft.method !== 'itemised' || total > paid) return { ...draft, subtotal: '' };
+  }
+  const subtotal = subtotalFor(paid, totalOf);
+  return subtotal === null ? draft : fill(subtotal);
+}
+
+/** Gives the total after discount and tax for a subtotal, or null if those cannot be read. */
+function billTotals(draft: Draft): ((subtotal: number) => number) | null {
+  const issues: Issue[] = [];
+  const read: Read = (text, field) => {
+    const amount = parseAmount(text, draft.currency);
+    if ('value' in amount) return amount.value;
+    issues.push({ code: 'bad-amount', field, reason: amount.error });
+    return null;
+  };
+  const discount = readAdjustment(draft.discount, 'discount', read, issues);
+  const tax = readAdjustment(draft.tax, 'tax', read, issues);
+  if (issues.length) return null;
+  return (subtotal) => {
+    try {
+      return calculateBill({
+        split: { method: 'equal', subtotal, members: [''] }, ...(discount && { discount }), ...(tax && { tax }),
+      }).total;
+    } catch (error) {
+      if (error instanceof MoneyError) return -1; // less than a fixed discount
+      throw error;
+    }
+  };
+}
+
+/** Finds the subtotal that comes to `total`. With a percentage there may be none, or several. */
+function subtotalFor(total: number, totalOf: (subtotal: number) => number): number | null {
+  let [low, high] = [0, 1e13];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (totalOf(middle) < total) low = middle + 1;
+    else high = middle;
+  }
+  // Of several, a round number is the likeliest to be on the bill.
+  return [100, 10, 1].map((unit) => Math.ceil(low / unit) * unit).find((subtotal) => totalOf(subtotal) === total) ?? null;
+}
+
+/** If the bill's amount is known and one item has no amount, that item takes the rest. */
 export function restForItem(draft: Draft): { item: number; amount: number } | null {
   const total = parseAmount(draft.subtotal, draft.currency);
   const empty = draft.items.flatMap((item, index) => (!isBlank(item) && !item.amount.trim() ? [index] : []));
@@ -303,7 +371,8 @@ function typedAmounts(draft: Draft): Map<MemberId, number> | null {
 }
 
 /** Works out everything the form shows, and the expense that would be saved. */
-export function evaluate(draft: Draft, partyCurrency: Currency, rounding: RoundingMode = 'off'): Evaluation {
+export function evaluate(form: Draft, partyCurrency: Currency, rounding: RoundingMode = 'off'): Evaluation {
+  const draft = fillSubtotal(form);
   const issues: Issue[] = [];
   const result: Evaluation = { issues, bill: null, split: null, shares: new Map(), paid: new Map(), expense: null };
 

@@ -157,9 +157,9 @@
       </div>
 
       <div class="heading"><span>Paid by</span></div>
-      <PeoplePicker folding members={people} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
+      <PeoplePicker members={people} me={party.me} label="Paid by" selected={[draft.from]} ontoggle={(id) => (draft = setPerson(draft, 'from', id))} />
       <div class="heading"><span>Paid to</span></div>
-      <PeoplePicker folding members={people} me={party.me} label="Paid to" selected={[draft.to]} ontoggle={(id) => (draft = setPerson(draft, 'to', id))} />
+      <PeoplePicker members={people} me={party.me} label="Paid to" selected={[draft.to]} ontoggle={(id) => (draft = setPerson(draft, 'to', id))} />
       {#if likely.length && (foreign || !draft.amount)}
         <div class="likely">
           {#each likely as { amount, title, why } (title)}

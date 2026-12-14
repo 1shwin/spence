@@ -139,7 +139,7 @@ Arrows move and merge; they never fade in or out:
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
 - The plus button adds an expense, with a switch to record a payment instead. Switching keeps what was typed for both.
 - Expenses and payments use the same fields, words and order, and the same checks for drafts, duplicates and conflicts.
-- People are shown in full, over as many lines as they need. Where several can be chosen, each has a tick, and a button in the heading selects everyone. Who paid is one person until "Several people" is chosen.
+- People are shown in full, over as many lines as they need. Where several can be chosen, each has a tick, and a button in the heading selects everyone. Who paid is never folded away, and is one person until "Several people" is chosen.
 - Where space is short, as for each item on a bill, only the people already chosen are shown. Tapping them opens the rest.
 - The payment form offers the likely amounts and says what each one is: the payment suggested in Settle up, or only the debt between those two people.
 - Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls just enough to show all of it.
@@ -193,6 +193,7 @@ If typed numbers do not add up, the app shows the difference, such as "₹200 le
 | Total, split equally or by shares | Everyone's share is recalculated | |
 | Total, split by amounts | Typed amounts stay. People with an empty amount share the rest equally | Typed amounts scaled to fit |
 | Total, one payer | The payer's amount follows the total | |
+| Total left empty | It is filled in once every payment is typed, or every split amount. If both are, only when they agree. Payments include tax and discount, so those are taken out first | A typed total replaced |
 | Total, several payers | Typed payments stay. One empty payment takes the rest | Payments scaled to fit |
 | Remove someone with a typed amount | Their amount becomes unassigned | Their amount quietly given to others who have typed amounts |
 | Add or remove an item | An empty amount is recalculated. A typed one stays, and the difference is shown | The typed amount, or any item's price |

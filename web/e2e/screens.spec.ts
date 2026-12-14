@@ -341,7 +341,7 @@ test('a form does not react to its own change while it is being saved', async ({
   await page.getByRole('button', { name: 'Record a different amount' }).click();
   await amount.fill('300');
   await whileSaving('Add payment', async () => {
-    await expect(form.getByRole('button', { name: 'Paid to: Ben' })).toBeVisible();
+    await expect(form.getByRole('group', { name: 'Paid to' }).getByRole('button', { name: 'Ben' })).toHaveAttribute('aria-pressed', 'true');
     await expect(warnings).toHaveText('');
   }, 'Payment added');
 
@@ -383,4 +383,35 @@ test('the history can be filtered', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Clear all filters' }).click();
   await page.getByRole('button', { name: 'Show 6 entries' }).click();
   await expect(paid).toBeVisible();
+});
+
+test('the amount is filled in from the payments or the split', async ({ page, browser }) => {
+  const link = await createParty(page);
+  await join(browser, link, 'Ben');
+  await page.reload();
+  await page.getByRole('button', { name: 'Add expense or payment' }).click();
+  const amount = page.getByLabel('Amount', { exact: true });
+  await page.getByRole('button', { name: 'Several people' }).click();
+  await page.getByRole('group', { name: 'Paid by' }).getByRole('button', { name: 'Ben' }).click();
+  await page.getByLabel('Paid by You').fill('200');
+  await expect(amount).toHaveAttribute('placeholder', '0');
+  await page.getByLabel('Paid by Ben').fill('100');
+  await expect(amount).toHaveAttribute('placeholder', '300');
+  await expect(amount).toHaveValue('');
+
+  await page.getByText('Amounts', { exact: true }).click();
+  await page.getByLabel('Amount for You').fill('120');
+  await page.getByLabel('Amount for Ben').fill('150');
+  await expect(amount).toHaveAttribute('placeholder', '0');
+  await expect(page.getByRole('button', { name: '₹30 paid too much' })).toBeDisabled();
+  await page.getByLabel('Amount for Ben').fill('180');
+  await expect(amount).toHaveAttribute('placeholder', '300');
+
+  // Typing over it wins, and clearing that brings it back.
+  await amount.fill('400');
+  await expect(page.getByRole('button', { name: '₹100 left to assign' })).toBeDisabled();
+  await amount.fill('');
+  await page.getByLabel('What was it for?').fill('Dinner');
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Dinner' })).toContainText('₹300');
 });

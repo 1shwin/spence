@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  blankItem, duplicateDraft, editDraft, evaluate, matchTotalToAmounts, newDraft, setAdjustment, setItem, toggleItemMember, scaleAmountsToTotal, setAmount, setCurrency,
+  blankItem, duplicateDraft, editDraft, evaluate, fillSubtotal, matchTotalToAmounts, newDraft, setAdjustment, setItem, toggleItemMember, scaleAmountsToTotal, setAmount, setCurrency,
   setMethod, setPaid, setPayer, setShares, setSubtotal, toggleMember, togglePayer, type Draft, type SavedExpense,
 } from './draft';
 
@@ -64,6 +64,83 @@ describe('several payers', () => {
     expect(Object.fromEntries(evaluate(draft, INR).paid)).toEqual({ a: 200_00, b: 100_00 });
     draft = setPaid(draft, 'a', '150');
     expect(issues(draft)).toEqual([{ code: 'unpaid', amount: 50_00 }]);
+  });
+});
+
+describe('an amount nobody typed', () => {
+  const total = (draft: Draft) => fillSubtotal(draft).subtotal;
+  const paid = (draft: Draft, a: string, b: string) => setPaid(setPaid(togglePayer(draft, 'b'), 'a', a), 'b', b);
+  const split = (draft: Draft, ...amounts: string[]) =>
+    amounts.reduce((d, amount, i) => setAmount(d, 'abc'[i]!, amount), setMethod(draft, 'amounts'));
+  const item = (amount: string) => ({ name: 'x', amount, sharedBy: [{ member: 'a', shares: 1 }] });
+
+  it('follows the payments once all are typed', () => {
+    expect(total(paid(base, '200', ''))).toBe('');
+    const draft = paid(base, '200', '100');
+    expect(total(draft)).toBe('300');
+    expect(draft.subtotal).toBe('');
+    expect(shares(draft)).toEqual({ a: 100_00, b: 100_00, c: 100_00 });
+    expect(evaluate(draft, INR).expense?.payers).toEqual([{ member: 'a', amount: 200_00 }, { member: 'b', amount: 100_00 }]);
+    expect(total(setPaid(draft, 'b', '250'))).toBe('450');
+  });
+
+  it('follows the split once all of it is typed', () => {
+    expect(total(split(base, '100', '50'))).toBe('');
+    expect(total(split(base, '100', '50', '30'))).toBe('180');
+    expect(evaluate(split(base, '100', '50', '30'), INR).expense).not.toBeNull();
+  });
+
+  it('is filled in only if payments and split agree', () => {
+    expect(total(paid(split(base, '100', '50', '30'), '80', '100'))).toBe('180');
+    const apart = paid(split(base, '100', '50', '30'), '80', '90');
+    expect(total(apart)).toBe('');
+    expect(issues(apart)).toEqual([{ code: 'unpaid', amount: 10_00 }]);
+    // The payments say what is left for those without an amount.
+    expect(shares(paid(split(base, '100'), '80', '120'))).toEqual({ a: 100_00, b: 50_00, c: 50_00 });
+  });
+
+  it('never replaces a typed one', () => {
+    const draft = paid(setSubtotal(base, '500'), '200', '100');
+    expect(total(draft)).toBe('500');
+    expect(issues(draft)).toEqual([{ code: 'unpaid', amount: 200_00 }]);
+  });
+
+  it('says what is left to itemise when the payments come first', () => {
+    const draft = paid({ ...base, method: 'itemised', items: [item('300')] }, '250', '250');
+    expect(total(draft)).toBe('500');
+    expect(issues(draft)).toEqual([{ code: 'unassigned', amount: 200_00 }]);
+    expect(evaluate({ ...draft, items: [item('300'), item('')] }, INR).expense?.split).toMatchObject({ items: [{ amount: 300_00 }, { amount: 200_00 }] });
+    expect(issues({ ...draft, items: [item('600')] })).toEqual([{ code: 'unpaid', amount: 100_00 }]);
+  });
+
+  it('leaves out tax and adds back a discount, as payments include both', () => {
+    const taxed = setAdjustment(paid(base, '110', '220'), 'tax', { text: '10' });
+    expect(total(taxed)).toBe('300');
+    expect(total(setAdjustment(taxed, 'tax', { type: 'amount' }))).toBe('320');
+    expect(total(setAdjustment(paid(base, '100', '50'), 'discount', { text: '50' }))).toBe('300');
+    // No bill comes to exactly 500 with 10% on top.
+    expect(total(setAdjustment(paid(base, '250', '250'), 'tax', { text: '10' }))).toBe('');
+    expect(total(setAdjustment(paid(base, '250', '250'), 'tax', { text: 'x' }))).toBe('');
+  });
+
+  it('matches any payments and adjustments that a real bill could have', () => {
+    const percent = fc.integer({ min: 0, max: 99 }).map(String);
+    fc.assert(fc.property(fc.integer({ min: 2, max: 1e9 }), percent, percent, (subtotal, discount, tax) => {
+      const adjusted = setAdjustment(setAdjustment(base, 'discount', { text: discount }), 'tax', { text: tax });
+      const bill = evaluate(setSubtotal(adjusted, (subtotal / 100).toFixed(2)), INR).bill!;
+      fc.pre(bill.total > 0);
+      const draft = paid(adjusted, (bill.total / 100).toFixed(2), '0');
+      expect(evaluate(draft, INR).bill?.total).toBe(bill.total);
+    }));
+  });
+
+  it('stays when the split method changes, and goes back to following', () => {
+    const typed = split(base, '100', '50', '30');
+    const equal = setMethod(typed, 'equal');
+    expect(shares(equal)).toEqual({ a: 60_00, b: 60_00, c: 60_00 });
+    expect(setMethod(equal, 'amounts')).toEqual(typed);
+    expect(total(paid(equal, '100', '140'))).toBe('240');
+    expect(setMethod(equal, 'itemised').subtotal).toBe('');
   });
 });
 
