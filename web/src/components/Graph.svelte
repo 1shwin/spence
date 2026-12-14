@@ -1,33 +1,37 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { Graph, ROW, type Scene } from '../lib/graph/graph';
+  import { FOLDED, Graph, type Scene } from '../lib/graph/graph';
   import type { PlannedPayment } from '../lib/money';
   import { colourOf, css, textOn, type RGB } from '../lib/party/colours';
   import type { Member } from '../lib/party/party.svelte';
 
-  let { people, scene, focus, scrolled, onfocus }: {
+  let { people, scene, focus, folded, onfocus, onfold, children }: {
     people: Member[];
     scene: Omit<Scene, 'people'>;
     focus: string | null;
-    /** How far the list has scrolled, which shrinks the graph by as much. */
-    scrolled: number;
+    /** Keeps only a small circle of marbles, beside what is above the graph. */
+    folded: boolean;
     onfocus: (id: string) => void;
+    onfold: () => void;
+    /** What goes above the graph. */
+    children: Snippet;
   } = $props();
 
   let canvas: HTMLCanvasElement;
   let box: HTMLDivElement;
-  let stage: HTMLDivElement;
+  let top: HTMLDivElement;
+  let high = $state(0);
   let graph = $state.raw<Graph>();
 
   const radius = $derived(26 * Math.sqrt(4 / Math.max(4, people.length)));
 
   export const pay = (payment: PlannedPayment) => graph?.pay(payment);
-  export const glide = () => graph?.glide();
   export const bump = (id: string) => graph?.bump(id);
 
   $effect(() => {
     const created = new Graph(canvas, () => box.querySelectorAll<HTMLElement>('.marble'));
-    const resize = () => created.resize(box.clientWidth, box.clientHeight, stage.clientHeight);
+    const resize = () => created.resize(box.clientWidth, box.clientHeight, top.offsetHeight);
     const observer = new ResizeObserver(resize);
     const dark = matchMedia('(prefers-color-scheme: dark)');
     const theme = () => {
@@ -37,6 +41,7 @@
     theme();
     resize();
     observer.observe(box);
+    observer.observe(top);
     dark.addEventListener('change', theme);
     graph = created;
     return () => {
@@ -49,12 +54,18 @@
   $effect(() => {
     if (!graph) return;
     graph.reducedMotion = prefersReducedMotion.current;
+    graph.fold(folded);
     graph.show({ ...scene, people: people.map(({ id, colour }) => ({ id, colour: colourOf(colour) })) });
   });
 </script>
 
-<div class="stage" bind:this={stage} style:--row="{ROW}px">
-<div class="graph" bind:this={box} style:height="calc(100% - {Math.max(0, scrolled)}px)">
+<div class="around" style:--fold="{FOLDED}px" style:--top="{high}px" style:--least="{people.length > 8 ? 200 : 150}px">
+<div class="top" bind:this={top} bind:offsetHeight={high}>
+  <div>{@render children()}</div>
+  <button class="fold" class:folded aria-expanded={!folded} aria-label={folded ? 'Show the graph' : 'Hide the graph'} onclick={onfold}><i class="chevron"></i></button>
+</div>
+<div class="stage" class:folded></div>
+<div class="graph" class:folded inert={folded} bind:this={box}>
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
   {#each people as person, i (person.id)}
     {@const rgb = colourOf(person.colour)}
@@ -75,14 +86,21 @@
 </div>
 
 <style>
-  /* Scrolls away with the list until only a row is left. The graph inside shrinks to
-     fit what can still be seen, so the list itself never jumps. */
-  .stage { --full: clamp(180px, 36vh, 262px); position: sticky; z-index: 2; top: calc(var(--row) - var(--full)); height: var(--full); margin: 0 -8px; pointer-events: none; }
-  .graph { position: absolute; inset: auto 0 0; min-height: var(--row); background: var(--bg); pointer-events: auto; }
+  .around { flex: none; position: relative; --full: clamp(var(--least), 62vh - 262px, 262px); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* Everyone gathers on this button, so that it turns from a way to hide them into them. */
+  .fold { flex: none; width: var(--fold); height: var(--fold); display: grid; place-items: center; border-radius: 50%; background: var(--fill); }
+  .fold .chevron { width: 10px; height: 10px; margin: 5px 0 0; rotate: 225deg; transition: opacity var(--quick); }
+  .fold.folded .chevron { opacity: 0; }
+  .stage { height: var(--full); transition: height calc(var(--normal) * 1.6) var(--out); }
+  .stage.folded { height: 0; }
+  /* Covers what is above it too, so that the marbles can move there. It never changes size. */
+  .graph { position: absolute; z-index: 2; inset: 0 -8px auto; height: calc(var(--top) + var(--full)); pointer-events: none; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .marble {
     position: absolute; top: 0; left: 0; display: grid; place-items: center; border-radius: 50%;
-    font-weight: 600; will-change: transform;
+    font-weight: 600; will-change: transform; pointer-events: auto; transition: color var(--quick);
   }
+  .folded .marble { color: transparent !important; pointer-events: none; }
   .marble::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
 </style>

@@ -42,8 +42,8 @@ interface Leaving { from: MemberId; to: MemberId; path: string[]; width: number;
 
 interface Mark { dim: number; width: number; colour: RGB; line: Point[]; head: number; coin: Point | null }
 
-/** How tall the graph is once it has shrunk to a row of marbles. */
-export const ROW = 60;
+/** How wide the circle of marbles is that the graph folds into. */
+export const FOLDED = 52;
 
 export const arrowKey = (from: MemberId, to: MemberId) => `${from}>${to}`;
 const ends = (key: string) => key.split('>') as [MemberId, MemberId];
@@ -68,10 +68,11 @@ export class Graph {
   #frame = 0;
   #last = 0;
   #paid: PlannedPayment | null = null;
-  /** 1 at full height, and 0 as a row of marbles. */
-  #open = 1;
-  /** Lets the next change of size move on springs instead of at once. */
-  #glide = false;
+  /** What is above the graph, where it folds into the corner. */
+  #top = 0;
+  #folded = false;
+  /** 1 when shown in full, and 0 as a small circle of marbles. */
+  #open = new Spring(1, 110, 19);
   /** Seconds since the last debt was cleared, while that is being celebrated. */
   #party: number | null = null;
 
@@ -84,28 +85,27 @@ export class Graph {
     cancelAnimationFrame(this.#frame);
   }
 
-  /** `full` is the height before any shrinking. */
-  resize(width: number, height: number, full: number): void {
-    if (!width || (width === this.#width && height === this.#height)) return;
+  /** `top` is the part of the height that the graph only uses when folded. */
+  resize(width: number, height: number, top: number): void {
+    if (!width || (width === this.#width && height === this.#height && top === this.#top)) return;
     this.#width = width;
     this.#height = height;
-    this.#open = clamp((height - ROW) / Math.max(1, full - ROW));
+    this.#top = top;
     this.#layout();
-    if (!this.#glide) {
-      for (const { x, y } of this.#people.values()) {
-        x.jump(x.target);
-        y.jump(y.target);
-      }
+    for (const { x, y } of this.#people.values()) {
+      x.jump(x.target);
+      y.jump(y.target);
     }
-    this.#glide = false;
-    // Now rather than in the next frame, so that it keeps up with the finger.
-    if (this.#scene) this.#draw();
     this.#start();
   }
 
-  /** Call just before growing back all at once, as when the tab changes. */
-  glide(): void {
-    this.#glide = !this.reducedMotion;
+  /** Gathers everyone into a small circle in the top right corner, or lets them out again. */
+  fold(folded: boolean): void {
+    if (folded === this.#folded) return;
+    this.#folded = folded;
+    this.#open.target = folded ? 0 : 1;
+    this.#layout();
+    this.#start();
   }
 
   /** Call just before the scene without this payment, so that marbles carry it. */
@@ -201,10 +201,8 @@ export class Graph {
     const settled = !scene.debts.length;
     // When nobody owes anything, everyone gathers in the middle.
     const ring = Math.max((count * 2.35 * this.radius) / (2 * Math.PI), count > 1 ? this.radius * 1.45 : 0);
-    // In a row, people keep their order from left to right, so that nobody crosses.
-    const slot = Math.min(this.#width / count, this.radius * 2.6);
     const angleOf = (i: number) => Math.PI / 2 + (i / count) * Math.PI * 2;
-    const order = scene.people.map((_, i) => i).sort((a, b) => Math.round((Math.cos(angleOf(a)) - Math.cos(angleOf(b))) * 1e6) || a - b);
+    const [middle, centre] = this.#centre;
     const ids = new Set(scene.people.map((person) => person.id));
     for (const id of this.#people.keys()) if (!ids.has(id)) this.#people.delete(id);
     scene.people.forEach(({ id, colour }, i) => {
@@ -216,11 +214,11 @@ export class Graph {
         this.#people.set(id, person);
       }
       person.colour = colour;
-      const room = Math.max(0, this.#height / 2 - 36);
-      person.x.target = this.#width / 2 + mix(
-        (order.indexOf(i) - (count - 1) / 2) * slot, Math.cos(angle) * (settled ? ring : this.#width / 2 - 34), this.#open,
-      );
-      person.y.target = this.#height / 2 + Math.sin(angle) * (settled ? Math.min(ring, room) : room);
+      const room = Math.max(0, (this.#height - this.#top) / 2 - 36);
+      const [across, down] = this.#folded ? [this.#ring, this.#ring]
+        : settled ? [ring, Math.min(ring, room)] : [this.#width / 2 - 34, room];
+      person.x.target = middle + Math.cos(angle) * across;
+      person.y.target = centre + Math.sin(angle) * down;
     });
   }
 
@@ -255,11 +253,17 @@ export class Graph {
   }
 
   get #centre(): Point {
-    return [this.#width / 2, this.#height / 2];
+    return this.#folded ? [this.#width - FOLDED / 2 - 8, this.#top / 2] : [this.#width / 2, (this.#top + this.#height) / 2];
+  }
+
+  /** How far from the middle everyone is when folded. */
+  get #ring(): number {
+    return this.#people.size > 1 || (this.#scene?.people.length ?? 0) > 1 ? FOLDED / 2 - 10 : 0;
   }
 
   *#springs(): Iterable<Spring> {
     yield this.#loops;
+    yield this.#open;
     for (const { x, y, scale } of this.#people.values()) yield* [x, y, scale];
     for (const arrows of [this.#debts, this.#payments]) {
       for (const { width, grown, dim, merged } of arrows.values()) yield* [width, grown, dim, merged];
@@ -307,7 +311,7 @@ export class Graph {
 
   #sparks(context: CanvasRenderingContext2D): void {
     const t = ((this.#party ?? 0) - GATHER) / SPARKS;
-    if (t <= 0) return;
+    if (t <= 0 || this.#folded) return;
     const colours = [...this.#people.values()].map((person) => person.colour);
     const count = Math.max(18, colours.length * 3);
     const [x, y] = this.#centre;
@@ -317,7 +321,7 @@ export class Graph {
       const reach = mix(0.35, 0.75 + (i % 4) * 0.09, 1 - (1 - t) ** 3);
       context.fillStyle = css(colours[i % colours.length]!);
       context.beginPath();
-      context.arc(x + Math.cos(angle) * reach * this.#width * 0.42, y + Math.sin(angle) * reach * this.#height * 0.5,
+      context.arc(x + Math.cos(angle) * reach * this.#width * 0.42, y + Math.sin(angle) * reach * (this.#height - this.#top) * 0.5,
         (5 + (i % 3) * 1.5) * (1 - t * t), 0, Math.PI * 2);
       context.fill();
     }
@@ -343,13 +347,14 @@ export class Graph {
       .sort((a, b) => b.dim - a.dim);
     for (const mark of marks) paint(context, mark, this.radius);
 
-    const small = Math.min(0.85, this.#width / (this.#people.size || 1) / (this.radius * 2.3));
+    const open = clamp(this.#open.value);
+    const small = Math.min(7, (this.#ring * Math.PI) / (this.#people.size || 1) || 11) / this.radius;
     for (const element of this.marbles()) {
       const person = this.#people.get(element.dataset.id ?? '');
       if (!person) continue;
       const { x, y, scale: size } = person;
       element.style.transform =
-        `translate(${x.value - this.radius}px, ${y.value - this.radius}px) scale(${Math.max(0.05, size.value * mix(small, 1, this.#open))})`;
+        `translate(${x.value - this.radius}px, ${y.value - this.radius}px) scale(${Math.max(0.05, size.value * mix(small, 1, open))})`;
     }
   }
 
@@ -404,8 +409,8 @@ export class Graph {
       dim = debt!.dim.value;
       shown = debt!.grown.value;
     }
-    // Arrows thin out to nothing as the graph shrinks to a row.
-    const room = clamp((this.#open - 0.15) / 0.6);
+    // Arrows thin out to nothing as the graph folds.
+    const room = clamp((this.#open.value - 0.3) / 0.6);
     width *= room;
     if (width < 0.15 || shown < 0.02) return null;
 

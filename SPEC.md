@@ -116,7 +116,7 @@ The graph shows the shape of the group's debts. It is there to be enjoyed, not t
 
 - People are marbles, spaced around an oval with you at the bottom. Debts are arrows, with thickness suggesting the amount.
 - No names or amounts appear on the arrows. Marbles show an initial.
-- Scrolling the list shrinks it, at the speed of the finger, to a row of marbles. Scrolling back up restores it.
+- It stays in view while the list scrolls under it, as it shows what an opened row is about. A button hides it, and everyone gathers into a small circle in the top right corner, which brings it back. The device remembers the choice.
 - It sits at the top of the main screen and must suit groups of 2 to at least 16. Marbles and arrows get smaller and thinner as the group grows.
 - Tapping a marble switches the balance and list to that person and quietens everyone else. Tapping again returns to you.
 
@@ -142,8 +142,8 @@ Arrows move and merge; they never fade in or out:
 - People are shown in full, over as many lines as they need. Where several can be chosen, each has a tick, and a button in the heading selects everyone. Who paid is one person until "Several people" is chosen.
 - Where space is short, as for each item on a bill, only the people already chosen are shown. Tapping them opens the rest.
 - The payment form offers the likely amounts and says what each one is: the payment suggested in Settle up, or only the debt between those two people.
-- Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls just enough to show all of it, so that the graph stays in view.
-- The tabs are a flat bar along the bottom edge, beside a taller plus button. The rest of the screen is for content.
+- Anything that expands has a chevron and says what is inside, such as "by 3 others" or "from 2 expenses". Opening it scrolls just enough to show all of it.
+- The tabs and the plus button are a flat bar along the bottom edge. Nothing sticks out of it, so the list above is never covered.
 - A choice between a few options is one grey track with a marker that slides. Every other button is the same grey pill, apart from one main button per screen.
 - What can be undone happens straight away and offers Undo. What cannot asks first, with a red button. Red is used for nothing else that can be pressed.
 - The save button stays in reach, and says what is missing until the form can be saved.

@@ -165,18 +165,23 @@ test('finished items on a long bill fold up, and open again', async ({ page }) =
   await expect(page.getByText('₹450').first()).toBeVisible();
 });
 
-test('the graph shrinks to a row while scrolling, without moving the list', async ({ page }) => {
+test('the graph stays while scrolling, and can be hidden', async ({ page }) => {
   await createParty(page);
   for (let i = 1; i <= 9; i++) await addExpense(page, `Thing ${i}`, '10');
   const list = page.locator('.list');
-  const row = page.getByRole('button', { name: 'Thing 4' });
-  const before = (await row.boundingBox())!.y;
-  await list.evaluate((element) => (element.scrollTop = 120));
-  expect((await row.boundingBox())!.y).toBeCloseTo(before - 120, 0);
+  const top = async () => (await list.boundingBox())!.y;
+  const before = await top();
   await list.evaluate((element) => (element.scrollTop = 9999));
-  await expect.poll(async () => (await page.locator('.graph').boundingBox())!.height).toBe(60);
-  await page.getByRole('button', { name: 'Balances' }).click();
-  await expect.poll(async () => (await page.locator('.graph').boundingBox())!.height).toBeGreaterThan(170);
+  expect(await top()).toBe(before);
+  await page.getByRole('button', { name: 'Hide the graph' }).click();
+  await expect.poll(top).toBeLessThan(before - 140);
+  await expect(page.getByRole('button', { name: 'Show you' })).toHaveCount(0);
+
+  // It is remembered on this device.
+  await page.reload();
+  await expect.poll(top).toBeLessThan(before - 140);
+  await page.getByRole('button', { name: 'Show the graph' }).click();
+  await expect.poll(top).toBe(before);
 });
 
 test('swapping who pays whom is labelled, and recorded', async ({ page }) => {

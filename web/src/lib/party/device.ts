@@ -68,6 +68,27 @@ export function forgetParty(id: string): void {
   savePendingReset(id, null);
 }
 
+const GRAPH = 'spence.graph';
+
+/** Whether the graph was last hidden on this device. On a very short screen it starts hidden. */
+export function graphHidden(): boolean {
+  try {
+    const saved = localStorage.getItem(GRAPH);
+    if (saved) return saved === 'hidden';
+  } catch {
+    // Storage can be blocked.
+  }
+  return innerHeight < 560;
+}
+
+export function rememberGraph(hidden: boolean): void {
+  try {
+    localStorage.setItem(GRAPH, hidden ? 'hidden' : 'shown');
+  } catch {
+    // It only matters until the page is closed.
+  }
+}
+
 const resetKey = (party: string) => `spence.reset.${party}`;
 
 /**

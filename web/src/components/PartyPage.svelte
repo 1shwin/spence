@@ -10,10 +10,10 @@
   import { duplicateDraft, editDraft, newDraft, type Draft, type SavedExpense } from '../lib/form/draft';
   import { dayName, joinNames as list, paidText, peopleIn, percentOrAmount, sharesOf } from '../lib/party/describe';
   import { editPayment, newPayment, type PaymentDraft } from '../lib/form/payment';
-  import { expiryOf, knownParties, loadUnfinished, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
+  import { expiryOf, graphHidden, knownParties, loadUnfinished, rememberGraph, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
   import { share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
-  import { arrowKey, ROW, type Scene } from '../lib/graph/graph';
+  import { arrowKey, type Scene } from '../lib/graph/graph';
   import { failureText } from '../lib/party/api';
   import { colourOf, css, textOn } from '../lib/party/colours';
   import { newId } from '../lib/party/ids';
@@ -68,7 +68,7 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let graph = $state<Graph>();
   let listBox = $state<HTMLDivElement>();
-  let scrolled = $state(0);
+  let folded = $state(graphHidden());
 
   const lastUpdated = $derived.by(() => {
     const at = new Date(party.updated);
@@ -263,10 +263,7 @@
     else toggle(`person:${member}`);
   }
 
-  /**
-   * Scrolls just enough to show all of an opened row as it expands. Going any further
-   * would shrink the graph, which is showing what the row is about.
-   */
+  /** Scrolls just enough to show all of an opened row as it expands. */
   function bringIntoView(details: HTMLElement) {
     const row = details.previousElementSibling!;
     const person = details.closest('.person');
@@ -281,8 +278,8 @@
     function step(now: number) {
       if (!listBox) return;
       const box = listBox.getBoundingClientRect();
-      const above = target.getBoundingClientRect().top - box.top - ROW - (pinned?.getBoundingClientRect().height ?? 0);
-      const below = details.getBoundingClientRect().bottom - box.bottom + 84;
+      const above = target.getBoundingClientRect().top - box.top - (pinned?.getBoundingClientRect().height ?? 0);
+      const below = details.getBoundingClientRect().bottom - box.bottom + 12;
       const distance = Math.min(above, Math.max(0, below));
       const left = end - last;
       listBox.scrollTop += left > 0 && now < end ? distance * Math.max(0, (now - last) / left) : distance;
@@ -307,7 +304,6 @@
     tab = next;
     onlyPayments = false;
     open = openDebt = null;
-    graph?.glide();
     if (listBox) listBox.scrollTop = 0;
   }
   function look(member: string) {
@@ -593,21 +589,19 @@
     {#if party.offline}
       <p class="offline" role="status" transition:slide={moving}>No connection, so nothing can be changed. Last updated {lastUpdated}.</p>
     {/if}
-    <div class="balance">
-      <div>
-      <span class="dim">
+    <Graph bind:this={graph} people={ordered} {scene} {focus} {folded} onfocus={look} onfold={() => rememberGraph((folded = !folded))}>
+      {@const shown = (balance > 0 ? '+' : '') + money(balance)}
+      <p class="dim whose">
         {name(who, true)}
         {balance < 0 ? (who === party.me ? 'owe' : 'owes')
           : `${who === party.me ? 'are' : 'is'} ${balance > 0 ? 'owed' : party.debts.some(involves) ? 'even' : 'settled'}`}
-      </span>
-      <div class="big"><Roll text={(balance > 0 ? '+' : '') + money(balance)} /></div>
-      </div>
-      {#if focus}
-        <button class="chip" aria-label="Stop showing only {name(focus)}" onclick={() => look(focus!)} transition:scale={{ start: 0.6, duration: speed('normal') }}>{name(focus, true)}<i class="cross"></i></button>
-      {/if}
-    </div>
-    <div class="list" bind:this={listBox} onscroll={() => (scrolled = listBox!.scrollTop)} style:--row="{ROW}px">
-      <Graph bind:this={graph} people={ordered} {scene} {focus} {scrolled} onfocus={look} />
+        {#if focus}
+          <button class="clear" aria-label="Stop showing only {name(focus)}" onclick={() => look(focus!)} transition:scale={{ start: 0.6, duration: speed('normal') }}><i class="cross"></i></button>
+        {/if}
+      </p>
+      <div class="big" style:--length={shown.length}><Roll text={shown} /></div>
+    </Graph>
+    <div class="list" bind:this={listBox}>
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
@@ -772,28 +766,32 @@
   .party::before { content: '‹'; margin-right: 8px; color: var(--dim); }
   .offline { margin: 4px 0; padding: 10px 14px; border-radius: var(--box); background: var(--fill); font-size: 15px; }
   header .chip { flex: none; }
-  .balance { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .balance .chip { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .whose { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  .clear { position: relative; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--fill); color: var(--ink); }
+  /* Easier to hit than it looks. */
+  .clear::after { content: ''; position: absolute; inset: -10px; }
+  .clear .cross { margin: 0; }
   .cross { position: relative; display: inline-block; width: 12px; height: 12px; margin-left: 10px; vertical-align: -1px; }
   .cross::before, .cross::after { content: ''; position: absolute; inset: 5px -1px; border-radius: 2px; background: currentColor; rotate: 45deg; }
   .cross::after { rotate: -45deg; }
   .filter { margin-top: 8px; }
   /* Most parties open at once, so a message would only flash. */
   .wait { animation: arrive var(--normal) 0.4s backwards; }
-  .big { font-size: clamp(34px, 12vw, 46px); font-weight: 700; letter-spacing: -0.03em; }
+  /* Leaves room for the button beside it, however long the amount is. */
+  .big { font-size: min(46px, 12vw, (min(100vw, 480px) - 104px) / var(--length) / 0.53); font-weight: 700; letter-spacing: -0.03em; }
   /* As wide as the screen, with its contents in line with the page. */
   .bar {
     flex: none; display: flex; gap: 12px; margin: 0 calc(50% - 50vw); padding: 0 calc(50vw - 50%) env(safe-area-inset-bottom);
     background: var(--fill);
   }
   .tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-left: -12px; }
-  .tabs button { height: 54px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color var(--quick); }
+  .tabs button { height: 62px; color: var(--dim); font-size: clamp(13px, 4vw, 15px); font-weight: 600; transition: color var(--quick); }
   .tabs [aria-pressed='true'] { color: var(--ink); }
   .marker { position: absolute; inset: 0 auto auto 0; width: 33.333%; height: 3px; transition: transform calc(var(--normal) * 1.8) var(--spring); }
   .marker::before { content: ''; position: absolute; inset: 0 14px; border-radius: 0 0 3px 3px; background: var(--ink); }
   .list {
     flex: 1; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: none;
-    margin: 0 -8px; padding: 0 8px 84px;
+    margin: 0 -8px; padding: 0 8px 24px;
   }
   .row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .row > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
@@ -815,7 +813,7 @@
   .person.shown { overflow: clip; background: var(--fill); }
   .person .row { padding: 6px 0; }
   /* Keeps whose debts these are in view while scrolling through them. */
-  .person.shown > .row { position: sticky; top: var(--row); z-index: 1; }
+  .person.shown > .row { position: sticky; top: 0; z-index: 1; }
   /* Covers what scrolls behind the name, right into the rounded corners. */
   .person.shown > .row::before {
     content: ''; position: absolute; z-index: -1; inset: 0 -8px;
@@ -848,9 +846,9 @@
   .empty { padding: 34px 10px; text-align: center; }
   .start { display: grid; gap: 14px; justify-items: center; }
   .notice { padding: 10px 0; font-size: 15px; }
-  .toasts { position: absolute; inset: auto 20px calc(82px + env(safe-area-inset-bottom)); pointer-events: none; }
-  .add { position: relative; flex: none; width: 66px; height: 66px; margin: -18px 0 6px; border-radius: 50%; transition: scale var(--normal) var(--spring); }
+  .toasts { position: absolute; inset: auto 20px calc(76px + env(safe-area-inset-bottom)); pointer-events: none; }
+  .add { position: relative; flex: none; align-self: center; width: 50px; height: 50px; border-radius: 50%; transition: scale var(--normal) var(--spring); }
   .add:active { scale: 0.9; }
-  .add::before, .add::after { content: ''; position: absolute; left: 21px; right: 21px; top: 31.5px; height: 3px; border-radius: 2px; background: currentColor; }
+  .add::before, .add::after { content: ''; position: absolute; left: 15px; right: 15px; top: 23.5px; height: 3px; border-radius: 2px; background: currentColor; }
   .add::after { rotate: 90deg; }
 </style>
