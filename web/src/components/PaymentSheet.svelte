@@ -1,6 +1,7 @@
 <script lang="ts">
   import { amountText, formatMoney } from '../lib/form/amount';
   import { setCurrency } from '../lib/form/draft';
+  import { steady } from '../lib/form/steady';
   import { editPayment, evaluatePayment, setPerson, type PaymentDraft } from '../lib/form/payment';
   import { clearsForPayment } from '../lib/money';
   import { ApiError, failureText } from '../lib/party/api';
@@ -44,8 +45,12 @@
   let busy = $state(false);
 
   const info = $derived(party.info);
+  const saving = () => busy;
   /** Includes anyone removed from the party who is in this payment. */
-  const people = $derived(party.people.filter((person) => party.members.includes(person) || initial.includes(`"${person.id}"`)));
+  const people = $derived.by(steady(saving, () => {
+    const used = initial + JSON.stringify(draft);
+    return party.people.filter((person) => party.members.includes(person) || used.includes(`"${person.id}"`));
+  }));
   /** Without a connection, what is on the server cannot be changed. */
   const blocked = $derived(before !== undefined && !party.canChange(before.id));
   const foreign = $derived(draft.currency.code !== info.currency.code);
@@ -55,7 +60,7 @@
   const name = (id: string, begin = false) => (id === party.me ? (begin ? 'You' : 'you') : party.member(id).name);
 
   /** What the payment is likely to be. Offered as buttons, never filled in. */
-  const likely = $derived.by(() => {
+  const likely = $derived.by(steady(saving, () => {
     const { from, to } = draft;
     if (before || !from || !to) return [];
     const planned = party.planned(from, to)?.amountPaid;
@@ -67,10 +72,10 @@
         why: planned ? 'Clears only this debt' : 'Clears only this debt. Settle up does not need it',
       }] : []),
     ];
-  });
+  }));
 
   /** Anything paid beyond what was owed is owed back, which is worth pointing out. */
-  const extra = $derived.by(() => {
+  const extra = $derived.by(steady(saving, () => {
     const payment = result.payment;
     if (!payment || !changed) return 0;
     const { from, to, amount } = payment;
@@ -79,11 +84,11 @@
     const direct = debts.find((debt) => debt.from === from && debt.to === to)?.amount ?? 0;
     const cleared = clearsForPayment(debts, from, to, amount).find((debt) => debt.from === from && debt.to === to);
     return Math.max(0, (cleared?.amount ?? 0) - direct);
-  });
-  const repeated = $derived(
+  }));
+  const repeated = $derived.by(steady(saving, () =>
     !before && result.payment !== null && party.settlements.some(({ date, payment }) =>
       date === draft.date && payment?.from === draft.from && payment.to === draft.to && payment.amountPaid === result.amount),
-  );
+  ));
 
   /** What to do before this can be saved, shown on the button itself. */
   const missing = $derived(

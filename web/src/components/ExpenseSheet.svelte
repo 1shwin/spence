@@ -8,6 +8,7 @@
   } from '../lib/form/draft';
   import { calculateDebts, convert, type Bill } from '../lib/money';
   import { speed } from '../lib/motion';
+  import { steady } from '../lib/form/steady';
   import { ApiError, failureText } from '../lib/party/api';
   import { differencesBetween, expenseFields, joinNames, sharesOf } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
@@ -66,14 +67,19 @@
   const result = $derived(evaluate(draft, info.currency, info.rounding));
   const changed = $derived(JSON.stringify(result.expense) !== JSON.stringify(before ?? null));
   const unsaved = $derived(recovered || JSON.stringify(draft) !== initial);
-  const ids = $derived(party.members.map((member) => member.id));
+  const saving = () => busy;
+  const ids = $derived.by(steady(saving, () => party.members.map((member) => member.id)));
   /** Includes anyone removed from the party who is in this expense. */
-  const people = $derived(party.people.filter((person) => ids.includes(person.id) || initial.includes(`"${person.id}"`)));
+  const people = $derived.by(() => {
+    const used = initial + JSON.stringify(draft);
+    return party.people.filter((person) => ids.includes(person.id) || used.includes(`"${person.id}"`));
+  });
   const money = (amount: number) => formatMoney(amount, currency);
   const symbol = $derived(symbolOf(currency));
   const nameOf = (id: string) => (id === party.me ? 'You' : party.member(id).name);
   /** Selects everyone, or nobody if everyone is selected already. */
   const hasAll = (selected: string[]) => ids.every((id) => selected.includes(id));
+  const isEveryone = (selected: string[]) => selected.length === ids.length && hasAll(selected);
   const toggleAll = (selected: string[]) => (hasAll(selected) ? [] : [...new Set([...selected, ...ids])]);
   /** In a large group, only who paid is shown until it is opened. */
   const CROWD = 10;
@@ -103,13 +109,13 @@
   const converted = $derived(
     foreign && result.expense && result.bill ? convert(result.bill.total, currency, info.currency, draft.rate) : null,
   );
-  const repeated = $derived(
+  const repeated = $derived.by(steady(saving, () =>
     !before && result.expense && result.expense.title !== '' &&
       party.expenses.some((other) =>
         other.date === draft.date && other.currency.code === currency.code &&
         other.title.toLowerCase() === result.expense!.title.toLowerCase() &&
         evaluate(editDraft(other), info.currency).bill?.total === result.bill?.total),
-  );
+  ));
 
   /** How an edit changes people's shares, so that a slip is easy to notice. */
   const effects = $derived.by(() => {
@@ -121,7 +127,7 @@
     });
   });
   /** Debts that turn around because they were already paid. */
-  const reversed = $derived.by(() => {
+  const reversed = $derived.by(steady(saving, () => {
     const expense = result.expense;
     if (!before || !expense || !changed) return [];
     const paid = new Set(party.settlements.flatMap((s) => s.clears.map((debt) => [debt.from, debt.to].sort().join())));
@@ -131,7 +137,7 @@
     return calculateDebts(others, party.settlements, info.currency, info.rounding)
       .filter((debt) => !old.has(`${debt.from},${debt.to}`) && paid.has([debt.from, debt.to].sort().join()))
       .map((debt) => `${debt.from === party.me ? 'you' : nameOf(debt.from)} will owe ${debt.to === party.me ? 'you' : nameOf(debt.to)} ${formatMoney(debt.amount, info.currency)}`);
-  });
+  }));
 
   /** What to do before this can be saved, shown on the button itself. */
   const missing = $derived.by(() => {
@@ -313,7 +319,7 @@
       {/if}
 
       <div class="heading">
-        <span>Split{draft.method === 'itemised' ? '' : ` between ${party.isEveryone(draft.members) ? 'everyone' : draft.members.length || 'nobody'}${each}`}</span>
+        <span>Split{draft.method === 'itemised' ? '' : ` between ${isEveryone(draft.members) ? 'everyone' : draft.members.length || 'nobody'}${each}`}</span>
         {#if draft.method !== 'itemised' && people.length > 1}
           <button type="button" class="chip" onclick={() => (draft = { ...draft, members: toggleAll(draft.members) })}>{hasAll(draft.members) ? 'Clear all' : 'Select all'}</button>
         {/if}
@@ -366,7 +372,7 @@
           {#if folded(i)}
             {@const sharers = item.sharedBy.map((share) => share.member)}
             <button type="button" class="line done" aria-expanded="false" transition:slide={moving} onclick={() => workOn(i)}>
-              <span class="who">{item.name || 'Item'}<small>{party.isEveryone(sharers) ? 'Everyone' : joinNames(sharers.map(nameOf))}</small></span>
+              <span class="who">{item.name || 'Item'}<small>{isEveryone(sharers) ? 'Everyone' : joinNames(sharers.map(nameOf))}</small></span>
               <b>{symbol}{item.amount || amountText(rest?.item === i ? rest.amount : 0, currency)}</b>
               <i class="chevron"></i>
             </button>

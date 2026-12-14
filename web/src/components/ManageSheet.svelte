@@ -4,6 +4,7 @@
   import { speed } from '../lib/motion';
   import { failureText } from '../lib/party/api';
   import { partyPath } from '../lib/party/device';
+  import { steady } from '../lib/form/steady';
   import { dayName } from '../lib/party/describe';
   import { fileName, saveFile } from '../lib/party/file';
   import { today, type Member, type Party } from '../lib/party/party.svelte';
@@ -54,7 +55,7 @@
   const unsaved = $derived(Boolean(
     settingsUnsaved || payChanged || name.trim() || (editing && newName.trim() && newName.trim() !== party.member(editing).name),
   ));
-  const taken = $derived(party.members.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()));
+  const taken = $derived.by(steady(() => busy, () => party.members.some((m) => m.name.toLowerCase() === name.trim().toLowerCase())));
 
   async function invite() {
     const result = await share({ title: party.info.name, url: link });

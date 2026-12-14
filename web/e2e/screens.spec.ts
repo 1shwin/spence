@@ -270,3 +270,68 @@ test('how to pay someone is shown with the payment, and who wrote it', async ({ 
   await expect(ben.getByText('anna@bank')).toBeVisible();
   await expect(ben.getByText('Written by Anna, today.')).toBeVisible();
 });
+
+test('a form does not react to its own change while it is being saved', async ({ page, browser }) => {
+  await join(browser, await createParty(page), 'Ben');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show Ben' })).toBeVisible();
+
+  // Holds back the server's answers, so that the form stays open while saving.
+  const form = page.locator('dialog form');
+  async function whileSaving(button: string, check: () => Promise<void>, done: string) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/records/*', async (route) => { await held; await route.continue(); });
+    const sent = page.waitForRequest('**/records/*');
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await sent;
+    await expect(form.getByRole('button', { name: button, exact: true })).toBeDisabled();
+    await check();
+    release();
+    await expect(page.getByText(done)).toBeVisible();
+    await page.unroute('**/records/*');
+  }
+  const warnings = form.locator('.end');
+  const add = page.getByRole('button', { name: 'Add expense or payment' });
+  const amount = page.getByLabel('Amount', { exact: true });
+
+  await add.click();
+  await amount.fill('1000');
+  await page.getByLabel('What was it for?').fill('Dinner');
+  await whileSaving('Add expense', () => expect(warnings).toHaveText(''), 'Expense added');
+
+  // Less than what is owed, and then the rest.
+  for (const part of ['200', '300']) {
+    await page.getByRole('button', { name: 'Settle up' }).click();
+    await page.getByRole('button', { name: /^Ben pays you/ }).click();
+    await page.getByRole('button', { name: 'Record a different amount' }).click();
+    await amount.fill(part);
+    await whileSaving('Add payment', () => expect(warnings).toHaveText(''), 'Payment added');
+  }
+
+  // Ben leaves, but is owed money after a correction. That warning stays while saving.
+  await openManage(page);
+  await page.getByRole('button', { name: 'Edit Ben' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('Ben removed')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /^Dinner/ }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await amount.fill('400');
+  await whileSaving('Save changes', () => expect(warnings).toContainText('you will owe Ben ₹300'), 'Changes saved');
+
+  // Paying Ben settles the only thing that keeps them in the party, but not yet in the form.
+  await page.getByRole('button', { name: 'Settle up' }).click();
+  await page.getByRole('button', { name: /^You pay Ben/ }).click();
+  await page.getByRole('button', { name: 'Record a different amount' }).click();
+  await amount.fill('300');
+  await whileSaving('Add payment', async () => {
+    await expect(form.getByRole('button', { name: 'Paid to: Ben' })).toBeVisible();
+    await expect(warnings).toHaveText('');
+  }, 'Payment added');
+
+  // A real duplicate is still pointed out.
+  await page.getByRole('button', { name: 'You paid Ben' }).click();
+  await page.getByRole('button', { name: 'Duplicate' }).click();
+  await expect(warnings).toContainText('There is already a payment like this one');
+});

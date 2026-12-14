@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { steady } from '../lib/form/steady';
   import { failureText } from '../lib/party/api';
   import type { Party } from '../lib/party/party.svelte';
   import Marble from './Marble.svelte';
@@ -13,9 +14,9 @@
   let name = $state('');
   let busy = $state(false);
   let problem = $state('');
-  const taken = $derived(
+  const taken = $derived.by(steady(() => busy, () =>
     party.members.some((member) => member.name.toLowerCase() === name.trim().toLowerCase()),
-  );
+  ));
 
   async function join(member: { id: string } | { name: string }) {
     if (busy) return;
