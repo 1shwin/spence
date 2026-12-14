@@ -42,6 +42,9 @@ var migrations = []string{
 		deleted_on INTEGER, -- days since 1970
 		PRIMARY KEY (party_id, id)
 	) STRICT, WITHOUT ROWID;`,
+
+	// Set only on log entries: the ID of the record the entry is about, or empty.
+	`ALTER TABLE records ADD COLUMN about TEXT;`,
 }
 
 func migrate(db *sql.DB) error {

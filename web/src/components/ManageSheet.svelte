@@ -10,7 +10,9 @@
   import Privacy from './Privacy.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { party, tint, onclose, onleave }: { party: Party; tint: string; onclose: () => void; onleave: () => void } = $props();
+  let { party, tint, onclose, onleave, onactivity }: {
+    party: Party; tint: string; onclose: () => void; onleave: () => void; onactivity: () => void;
+  } = $props();
 
   const link = $derived(location.origin + partyPath(party));
   const qr = $derived(encode(link, { border: 2 }));
@@ -143,6 +145,10 @@
     {:else}
       <button class="chip" onclick={() => (resetting = true)}>Reset link</button>
     {/if}
+  </section>
+  <section>
+    <h2>Activity</h2>
+    <button class="chip" onclick={onactivity}>See who changed what</button>
   </section>
   <Devices {party} onmessage={say} />
   <PartySettings {party} bind:unsaved={settingsUnsaved} onmessage={say} {onleave} />

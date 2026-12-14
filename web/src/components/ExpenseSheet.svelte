@@ -9,7 +9,7 @@
   } from '../lib/form/draft';
   import { calculateDebts, convert, type Bill } from '../lib/money';
   import { ApiError, failureText } from '../lib/party/api';
-  import { differencesBetween, joinNames, percentOrAmount, sharesOf } from '../lib/party/describe';
+  import { differencesBetween, expenseFields, joinNames, sharesOf } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
   import type { Party } from '../lib/party/party.svelte';
   import KindSwitch from './KindSwitch.svelte';
@@ -191,23 +191,7 @@
     }
   }
 
-  function describe(expense: SavedExpense): Record<string, string> {
-    const total = evaluate(editDraft(expense), info.currency).bill?.total ?? 0;
-    const amount = (value: number) => formatMoney(value, expense.currency);
-    const { split } = expense;
-    return {
-      Title: expense.title || 'None',
-      Total: amount(total),
-      'Exchange rate': expense.rate ?? 'None',
-      Items: split.method === 'itemised' ? split.items.map((item) => `${item.name || 'Item'} ${amount(item.amount)}`).join(', ') : 'None',
-      Discount: percentOrAmount(expense.discount, expense.currency),
-      Tax: percentOrAmount(expense.tax, expense.currency),
-      'Paid by': expense.payers.map((payer) => `${nameOf(payer.member)} ${amount(payer.amount)}`).join(', '),
-      Shares: [...sharesOf(expense, info.currency, info.rounding)].map(([id, share]) => `${nameOf(id)} ${amount(share)}`).sort().join(', '),
-      Date: expense.date,
-      Note: expense.notes || 'None',
-    };
-  }
+  const describe = (expense: SavedExpense) => expenseFields(expense, info, nameOf);
   function discard() {
     if (unsaved) saveUnfinished(party.id, 'expense');
     onclose();

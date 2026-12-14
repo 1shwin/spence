@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate, newDraft, setSubtotal } from '../form/draft';
-import { decodeEntry, decodeMember, decodeParty, encode } from './codec';
+import { decodeEntry, decodeMember, decodeParty, decodeRecord, encode, type Action } from './codec';
 import { nextColour } from './colours';
 import { likelyCurrency } from './currencies';
 import { readLink } from './device';
@@ -18,6 +18,16 @@ describe('payloads', () => {
     expect(decodeMember(encode({ name: 'Priya', colour: 2 }))).toEqual({ name: 'Priya', colour: 2 });
     expect(decodeMember(encode({ name: 'Sam', colour: 3, removed: true }))).toEqual({ name: 'Sam', colour: 3, removed: true });
     expect(decodeEntry('e', encode({ type: 'expense', expense }), INR)).toEqual({ type: 'expense', expense });
+  });
+
+  it('reads back the log, and refuses one with a bad earlier version', () => {
+    const entry = (action: Action) => encode({ type: 'activity', activity: { id: 'l', by: 'a', at: 5, action } });
+    const read = (action: Action) => decodeRecord('l', entry(action), INR);
+    const edit: Action = { type: 'edit', record: 'e', before: { type: 'expense', expense } };
+    expect(read(edit)).toEqual({ type: 'activity', activity: { id: 'l', by: 'a', at: 5, action: edit } });
+    expect(() => read({ ...edit, record: 'f' })).toThrow();
+    expect(() => read({ type: 'explode' } as unknown as Action)).toThrow();
+    expect(() => decodeEntry('l', entry(edit), INR)).toThrow();
   });
 
   it.each([

@@ -1,7 +1,8 @@
 import { formatMoney } from '../form/amount';
 import type { SavedExpense } from '../form/draft';
-import { breakDownExpense, type Currency, type MemberId, type RoundingMode } from '../money';
-import type { SavedSettlement } from './codec';
+import type { PaymentDraft } from '../form/payment';
+import { breakDownExpense, calculateBill, type Currency, type MemberId, type RoundingMode } from '../money';
+import type { PartyInfo, SavedSettlement } from './codec';
 
 export const joinNames = (names: string[]) =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -29,6 +30,35 @@ export const percentOrAmount = (
 /** What changed hands, in the currency it was paid in. */
 export const paidText = ({ payment, foreign }: SavedSettlement, party: Currency) =>
   foreign ? formatMoney(foreign.amount, foreign.currency) : payment ? formatMoney(payment.amountPaid, party) : '';
+
+type NameOf = (member: MemberId) => string;
+
+/** Every field of an expense as text, for comparing two versions. */
+export function expenseFields(expense: SavedExpense, info: PartyInfo, nameOf: NameOf): Record<string, string> {
+  const amount = (value: number) => formatMoney(value, expense.currency);
+  const { split } = expense;
+  return {
+    Title: expense.title || 'None',
+    Total: amount(calculateBill(expense).total),
+    'Exchange rate': expense.rate ?? 'None',
+    Items: split.method === 'itemised' ? split.items.map((item) => `${item.name || 'Item'} ${amount(item.amount)}`).join(', ') : 'None',
+    Discount: percentOrAmount(expense.discount, expense.currency),
+    Tax: percentOrAmount(expense.tax, expense.currency),
+    'Paid by': expense.payers.map((payer) => `${nameOf(payer.member)} ${amount(payer.amount)}`).join(', '),
+    Shares: [...sharesOf(expense, info.currency, info.rounding)].map(([id, share]) => `${nameOf(id)} ${amount(share)}`).sort().join(', '),
+    Date: expense.date,
+    Note: expense.notes || 'None',
+  };
+}
+
+export const paymentFields = (payment: PaymentDraft, nameOf: NameOf): Record<string, string> => ({
+  Amount: `${payment.amount} ${payment.currency.code}`,
+  'Exchange rate': payment.rate || 'None',
+  'Paid by': payment.from && nameOf(payment.from),
+  'Paid to': payment.to && nameOf(payment.to),
+  Date: payment.date,
+  Note: payment.notes.trim() || 'None',
+});
 
 /** The fields that are not the same in two versions: label, mine, theirs. */
 export const differencesBetween = (mine: Record<string, string>, theirs: Record<string, string>): string[][] =>

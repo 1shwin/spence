@@ -17,8 +17,8 @@ import (
 
 const (
 	cookieName       = "spence_device"
-	maxPayload       = 32 << 10
-	maxBody          = 256 << 10 // leaves room for JSON escaping
+	maxPayload       = 64 << 10
+	maxBody          = 512 << 10 // leaves room for JSON escaping
 	maxResetBody     = 32 << 20  // the whole party
 	minRetentionDays = 7
 	maxRetentionDays = 730
@@ -159,12 +159,13 @@ func (s *server) getParty(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) join(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Member newMember `json:"member"`
+		Member newMember    `json:"member"`
+		Log    *store.Entry `json:"log"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	if !idPattern.MatchString(body.Member.ID) ||
+	if !idPattern.MatchString(body.Member.ID) || !validLog(body.Log) ||
 		(body.Member.Payload != nil && !validPayload(*body.Member.Payload)) {
 		writeError(w, http.StatusBadRequest, "invalid")
 		return
@@ -179,7 +180,7 @@ func (s *server) join(w http.ResponseWriter, r *http.Request) {
 		oldCookie = old.Value
 	}
 	if s.tryToken(w, r, func() (err error) {
-		cookie, err = s.store.Join(partyID, bearer(r), body.Member.ID, body.Member.Payload, oldCookie)
+		cookie, err = s.store.Join(partyID, bearer(r), body.Member.ID, body.Member.Payload, oldCookie, body.Log)
 		return err
 	}) {
 		s.setCookie(w, partyID, cookie)
@@ -189,17 +190,18 @@ func (s *server) join(w http.ResponseWriter, r *http.Request) {
 
 // saveBody is what every save sends. Version is the one the change was based on.
 type saveBody struct {
-	Version       int64  `json:"version"`
-	Payload       string `json:"payload"`
-	Deleted       bool   `json:"deleted"`       // records only
-	RetentionDays int    `json:"retentionDays"` // parties only
+	Version       int64        `json:"version"`
+	Payload       string       `json:"payload"`
+	Deleted       bool         `json:"deleted"`       // records only
+	RetentionDays int          `json:"retentionDays"` // parties only
+	Log           *store.Entry `json:"log"`           // what to add to the activity log
 }
 
 func decodeSave(w http.ResponseWriter, r *http.Request) (body saveBody, ok bool) {
 	if !decode(w, r, &body) {
 		return body, false
 	}
-	if body.Version < 0 || !validPayload(body.Payload) {
+	if body.Version < 0 || !validPayload(body.Payload) || !validLog(body.Log) {
 		writeError(w, http.StatusBadRequest, "invalid")
 		return body, false
 	}
@@ -218,7 +220,7 @@ func (s *server) saveParty(w http.ResponseWriter, r *http.Request, _ store.Devic
 	saved, err := s.store.SaveParty(store.Party{
 		Entry:         store.Entry{ID: r.PathValue("party"), Version: body.Version, Payload: body.Payload},
 		RetentionDays: body.RetentionDays,
-	})
+	}, body.Log)
 	s.sendSaved(w, saved, err)
 }
 
@@ -228,7 +230,7 @@ func (s *server) saveMember(w http.ResponseWriter, r *http.Request, _ store.Devi
 		return
 	}
 	saved, err := s.store.SaveMember(r.PathValue("party"),
-		store.Entry{ID: r.PathValue("id"), Version: body.Version, Payload: body.Payload})
+		store.Entry{ID: r.PathValue("id"), Version: body.Version, Payload: body.Payload}, body.Log)
 	s.sendSaved(w, saved, err)
 }
 
@@ -240,7 +242,7 @@ func (s *server) saveRecord(w http.ResponseWriter, r *http.Request, _ store.Devi
 	saved, err := s.store.SaveRecord(r.PathValue("party"), store.Record{
 		Entry:   store.Entry{ID: r.PathValue("id"), Version: body.Version, Payload: body.Payload},
 		Deleted: body.Deleted,
-	})
+	}, body.Log)
 	s.sendSaved(w, saved, err)
 }
 
@@ -248,7 +250,8 @@ func (s *server) saveRecord(w http.ResponseWriter, r *http.Request, _ store.Devi
 // only it can encrypt the party with the new key.
 func (s *server) reset(w http.ResponseWriter, r *http.Request, device store.Device) {
 	var body struct {
-		Token string `json:"token"`
+		Token string       `json:"token"`
+		Log   *store.Entry `json:"log"`
 		store.Snapshot
 	}
 	// A large party can take a while to upload over a slow connection.
@@ -257,7 +260,7 @@ func (s *server) reset(w http.ResponseWriter, r *http.Request, device store.Devi
 	if !decodeUpTo(w, r, &body, maxResetBody) {
 		return
 	}
-	valid := tokenPattern.MatchString(body.Token) && validPayload(body.Party.Payload)
+	valid := tokenPattern.MatchString(body.Token) && validPayload(body.Party.Payload) && validLog(body.Log)
 	for _, member := range body.Members {
 		valid = valid && validPayload(member.Payload)
 	}
@@ -269,7 +272,7 @@ func (s *server) reset(w http.ResponseWriter, r *http.Request, device store.Devi
 		return
 	}
 	partyID := r.PathValue("party")
-	cookie, err := s.store.Reset(partyID, device.MemberID, body.Token, body.Snapshot)
+	cookie, err := s.store.Reset(partyID, device.MemberID, body.Token, body.Snapshot, body.Log)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "conflict")
 		return
@@ -494,6 +497,10 @@ func bearer(r *http.Request) string {
 }
 
 func validPayload(payload string) bool { return payload != "" && len(payload) <= maxPayload }
+
+func validLog(log *store.Entry) bool {
+	return log == nil || (idPattern.MatchString(log.ID) && validPayload(log.Payload))
+}
 
 func validRetention(days int) bool { return days >= minRetentionDays && days <= maxRetentionDays }
 

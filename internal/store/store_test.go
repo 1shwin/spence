@@ -58,7 +58,7 @@ func TestDeviceExpiresOnlyWhenInactive(t *testing.T) {
 	}
 
 	check(t, st.DeleteExpired(), nil)
-	cookie, err = st.Join(partyID, token, anna, nil, "")
+	cookie, err = st.Join(partyID, token, anna, nil, "", nil)
 	check(t, err, nil)
 	check(t, authenticate(st, cookie), nil)
 }
@@ -66,7 +66,7 @@ func TestDeviceExpiresOnlyWhenInactive(t *testing.T) {
 func TestMemberCanUseManyDevices(t *testing.T) {
 	st, _, first := newStore(t)
 	for range 10 {
-		_, err := st.Join(partyID, token, anna, nil, "")
+		_, err := st.Join(partyID, token, anna, nil, "", nil)
 		check(t, err, nil)
 	}
 	check(t, authenticate(st, first), nil)
@@ -78,7 +78,7 @@ func TestMemberCanUseManyDevices(t *testing.T) {
 
 func TestPartyExpiresWithEverythingInIt(t *testing.T) {
 	st, now, cookie := newStore(t)
-	_, err := st.SaveRecord(partyID, Record{Entry: Entry{ID: "r", Payload: "lunch"}})
+	_, err := st.SaveRecord(partyID, Record{Entry: Entry{ID: "r", Payload: "lunch"}}, nil)
 	check(t, err, nil)
 	now.addDays(50)
 	check(t, authenticate(st, cookie), nil) // opening the party counts as activity
@@ -99,7 +99,7 @@ func TestPartyExpiresWithEverythingInIt(t *testing.T) {
 func TestRecordVersions(t *testing.T) {
 	st, _, _ := newStore(t)
 	save := func(version int64, payload string, deleted bool) (Record, error) {
-		return st.SaveRecord(partyID, Record{Entry{"r", version, payload}, deleted})
+		return st.SaveRecord(partyID, Record{Entry{"r", version, payload}, deleted}, nil)
 	}
 	_, err := save(3, "lunch", false)
 	check(t, err, ErrNotFound)
@@ -130,7 +130,7 @@ func TestDeletedRecordsAreErasedLater(t *testing.T) {
 	st, now, _ := newStore(t)
 	for _, deleted := range []bool{true, false} {
 		id := map[bool]string{true: "gone", false: "kept"}[deleted]
-		_, err := st.SaveRecord(partyID, Record{Entry{ID: id, Payload: "x"}, deleted})
+		_, err := st.SaveRecord(partyID, Record{Entry{ID: id, Payload: "x"}, deleted}, nil)
 		check(t, err, nil)
 	}
 	count := func() int {
@@ -151,14 +151,14 @@ func TestDeletedRecordsAreErasedLater(t *testing.T) {
 
 func TestJoin(t *testing.T) {
 	st, _, cookie := newStore(t)
-	_, err := st.Join(partyID, "wrong", anna, nil, cookie)
+	_, err := st.Join(partyID, "wrong", anna, nil, cookie, nil)
 	check(t, err, ErrDenied)
-	_, err = st.Join(partyID, token, "ben", nil, cookie)
+	_, err = st.Join(partyID, token, "ben", nil, cookie, nil)
 	check(t, err, ErrNotFound)
 	check(t, authenticate(st, cookie), nil) // failed joins leave the old device alone
 
 	name := "Ben"
-	second, err := st.Join(partyID, token, "ben", &name, cookie)
+	second, err := st.Join(partyID, token, "ben", &name, cookie, nil)
 	check(t, err, nil)
 	check(t, authenticate(st, cookie), ErrDenied)
 	check(t, authenticate(st, second), nil)
@@ -195,9 +195,9 @@ func TestReopenKeepsData(t *testing.T) {
 func TestReset(t *testing.T) {
 	st, _, cookie := newStore(t)
 	ben := "Ben"
-	other, err := st.Join(partyID, token, "ben", &ben, "")
+	other, err := st.Join(partyID, token, "ben", &ben, "", nil)
 	check(t, err, nil)
-	_, err = st.SaveRecord(partyID, Record{Entry{"r", 0, "lunch"}, true})
+	_, err = st.SaveRecord(partyID, Record{Entry{"r", 0, "lunch"}, true}, nil)
 	check(t, err, nil)
 	old, err := st.Snapshot(partyID)
 	check(t, err, nil)
@@ -208,7 +208,7 @@ func TestReset(t *testing.T) {
 	repeated.Members = []Entry{old.Members[0], old.Members[0]}
 	stale.Records = []Record{{Entry{"r", 9, "lunch"}, true}}
 	for _, bad := range []Snapshot{missing, repeated, stale} {
-		_, err = st.Reset(partyID, anna, "new", bad)
+		_, err = st.Reset(partyID, anna, "new", bad, nil)
 		check(t, err, ErrConflict)
 	}
 	check(t, st.CheckToken(partyID, token), nil)
@@ -217,7 +217,7 @@ func TestReset(t *testing.T) {
 	next := old
 	next.Party.Payload = "new trip"
 	next.Records = []Record{{Entry{"r", 1, "new lunch"}, false}}
-	fresh, err := st.Reset(partyID, anna, "new", next)
+	fresh, err := st.Reset(partyID, anna, "new", next, nil)
 	check(t, err, nil)
 	check(t, st.CheckToken(partyID, token), ErrDenied)
 	check(t, st.CheckToken(partyID, "new"), nil)
@@ -229,5 +229,37 @@ func TestReset(t *testing.T) {
 	record := got.Records[0]
 	if got.Party.Payload != "new trip" || record.Payload != "new lunch" || record.Version != 2 || !record.Deleted {
 		t.Fatalf("unexpected party after a reset: %+v", got)
+	}
+}
+
+func TestLog(t *testing.T) {
+	st, now, _ := newStore(t)
+	save := func(version int64, deleted bool, log string) error {
+		_, err := st.SaveRecord(partyID, Record{Entry{"r", version, "lunch"}, deleted}, &Entry{ID: log, Payload: log})
+		return err
+	}
+	count := func() int {
+		snapshot, err := st.Snapshot(partyID)
+		check(t, err, nil)
+		return len(snapshot.Records)
+	}
+	check(t, save(0, false, "log-1"), nil)
+	check(t, save(0, false, "log-2"), nil) // a retry is not logged twice
+	if got := count(); got != 2 {
+		t.Fatalf("got %d records, want the expense and one log entry", got)
+	}
+	check(t, save(1, true, "log-1"), ErrExists) // neither part is saved
+	_, err := st.SaveRecord(partyID, Record{Entry{"log-1", 1, "changed"}, false}, nil)
+	check(t, err, ErrExists)
+	_, err = st.SaveMember(partyID, Entry{anna, 1, "Annie"}, &Entry{ID: "log-3", Payload: "renamed"})
+	check(t, err, nil)
+	check(t, save(1, true, "log-4"), nil)
+
+	now.addDays(30)
+	check(t, st.DeleteExpired(), nil)
+	snapshot, err := st.Snapshot(partyID)
+	check(t, err, nil)
+	if len(snapshot.Records) != 1 || snapshot.Records[0].ID != "log-3" {
+		t.Fatalf("only the entry about a member should be left: %+v", snapshot.Records)
 	}
 }

@@ -3,9 +3,10 @@ import type { SavedExpense } from '../form/draft';
 import {
   balances, calculateDebts, clearsForPayment, suggestPlan, type Debt, type MemberId, type Payment,
 } from '../money';
-import { api, ApiError, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
+import { api, ApiError, type Log, type RemoteDevice, type RemoteEntry, type RemoteParty, type RemoteRecord, type Snapshot } from './api';
 import {
-  decodeEntry, decodeMember, decodeParty, encode, type Entry, type PartyInfo, type SavedSettlement,
+  decodeEntry, decodeMember, decodeParty, decodeRecord, encode, type Action, type Activity, type Entry, type PartyInfo,
+  type SavedSettlement, type Settings,
 } from './codec';
 import { nextColour } from './colours';
 import { forgetParty, knownParties, pendingReset, rememberParty, savePendingReset } from './device';
@@ -37,6 +38,8 @@ export class Party {
   device = $state.raw<Snapshot['device']>(null);
   /** Records this version of the app cannot understand. They are left untouched. */
   unreadable = $state(0);
+  /** Who changed what, newest first. */
+  activity = $state.raw<Activity[]>([]);
   #entries = $state.raw<ReadonlyMap<string, StoredEntry>>(new Map());
   #vault: Vault | null = null;
   #queue: Promise<unknown> = Promise.resolve();
@@ -82,6 +85,11 @@ export class Party {
     });
     rememberParty({ id, secret, name: info.name });
     return { id, secret };
+  }
+
+  /** An expense or payment, even if it was deleted. */
+  entry(id: string): { entry: Entry; deleted: boolean } | undefined {
+    return this.#entries.get(id);
   }
 
   member(id: MemberId): Member {
@@ -137,6 +145,7 @@ export class Party {
       };
       const body = {
         token: next.token,
+        log: (await this.#log(next, { type: 'reset' })).sealed,
         party: await reseal('party')(party),
         members: await Promise.all(members.map(reseal('member'))),
         records: await Promise.all(records.map(reseal('record'))),
@@ -172,13 +181,17 @@ export class Party {
     return this.#inOrder(async () => {
       const vault = await this.#unlock();
       const body = 'id' in member ? { id: member.id } : await this.#newMember(member.name);
-      await this.#apply(await api.join(this.id, vault.token, body), vault);
+      const log = 'id' in member ? undefined : (await this.#log(vault, { type: 'member-add', member: body.id }, body.id)).sealed;
+      await this.#apply(await api.join(this.id, vault.token, body, log), vault);
     });
   }
 
   addMember(name: string): Promise<void> {
     return this.#inOrder(async () => {
-      await this.#setMember(await api.saveMember(this.id, { ...(await this.#newMember(name)), version: 0 }));
+      const id = newId();
+      const text = encode({ name, colour: nextColour(this.people.map((member) => member.colour)) });
+      await this.#setMember(await this.#put('member', id, text, { type: 'member-add', member: id },
+        (payload, log) => api.saveMember(this.id, { id, version: 0, payload }, log)));
     });
   }
 
@@ -186,8 +199,12 @@ export class Party {
   saveMember({ id, version, name, colour, removed }: Member, change: { name?: string; removed?: boolean }): Promise<void> {
     return this.#inOrder(async () => {
       const text = encode({ name, colour, ...(removed && { removed }), ...change });
+      const action: Action = change.name !== undefined
+        ? { type: 'member-rename', member: id, before: name, after: change.name }
+        : { type: change.removed ? 'member-remove' : 'member-return', member: id };
       try {
-        await this.#setMember(await this.#put('member', id, text, (payload) => api.saveMember(this.id, { id, version, payload })));
+        await this.#setMember(await this.#put('member', id, text, action,
+          (payload, log) => api.saveMember(this.id, { id, version, payload }, log)));
       } catch (error) {
         if (isConflict(error)) await this.#setMember(error.current as RemoteEntry);
         throw error;
@@ -207,9 +224,12 @@ export class Party {
   saveSettings(change: Partial<PartyInfo>, retentionDays = this.retentionDays): Promise<void> {
     return this.#inOrder(async () => {
       const text = encode({ ...this.info, ...change });
+      const after: Partial<Settings> = { ...change, ...(retentionDays !== this.retentionDays && { retentionDays }) };
+      const old: Settings = { ...this.info, retentionDays: this.retentionDays };
+      const before = Object.fromEntries(Object.keys(after).map((key) => [key, old[key as keyof Settings]])) as Partial<Settings>;
       try {
-        await this.#setParty(await this.#put('party', this.id, text,
-          (payload) => api.saveParty({ id: this.id, version: this.#version, payload, retentionDays }),
+        await this.#setParty(await this.#put('party', this.id, text, { type: 'settings', before, after },
+          (payload, log) => api.saveParty({ id: this.id, version: this.#version, payload, retentionDays }, log),
           (current) => current.retentionDays === retentionDays));
       } catch (error) {
         if (isConflict(error)) await this.#setParty(error.current as RemoteParty);
@@ -307,6 +327,11 @@ export class Party {
     return calculateDebts(this.expenses, others, this.info.currency, this.info.rounding);
   }
 
+  /** Puts back an earlier version of an expense or payment, even a deleted one. */
+  restoreVersion(id: string, entry: Entry): Promise<void> {
+    return this.#save(id, entry, false);
+  }
+
   async setDeleted(id: string, deleted: boolean): Promise<void> {
     const stored = this.#entries.get(id);
     if (stored) await this.#save(id, stored.entry, deleted);
@@ -315,14 +340,19 @@ export class Party {
   /** Shows the change at once, then saves it. If that fails, the change is undone. */
   #save(id: string, entry: Entry, deleted: boolean): Promise<void> {
     const before = this.#entries.get(id);
+    const action: Action = {
+      type: !before ? 'add' : before.deleted === deleted ? 'edit' : deleted ? 'delete' : 'restore',
+      record: id,
+      ...(before && before.entry !== entry && { before: before.entry }),
+    };
     this.#set(id, { version: before?.version ?? 0, deleted, entry });
     this.#saving++;
     return this.#inOrder(async () => {
       // Read the version now, as an earlier save in the queue may have raised it.
       const version = this.#entries.get(id)?.version ?? 0;
       try {
-        const saved = await this.#put('record', id, encode(entry),
-          (payload) => api.saveRecord(this.id, { id, version, deleted, payload }),
+        const saved = await this.#put('record', id, encode(entry), action,
+          (payload, log) => api.saveRecord(this.id, { id, version, deleted, payload }, log),
           (current) => current.deleted === deleted);
         const shown = this.#entries.get(id);
         if (shown) this.#set(id, { ...shown, version: saved.version });
@@ -346,11 +376,15 @@ export class Party {
    * lost, the server reports a conflict with what is being sent, which is a success.
    */
   async #put<T extends RemoteEntry>(
-    kind: Kind, id: string, text: string, send: (payload: string) => Promise<T>, same: (current: T) => boolean = () => true,
+    kind: Kind, id: string, text: string, action: Action,
+    send: (payload: string, log: Log) => Promise<T>, same: (current: T) => boolean = () => true,
   ): Promise<T> {
     const vault = await this.#unlock();
     try {
-      return await send(await vault.seal(kind, id, text));
+      const { activity, sealed } = await this.#log(vault, action);
+      const saved = await send(await vault.seal(kind, id, text), sealed);
+      this.activity = [activity, ...this.activity];
+      return saved;
     } catch (error) {
       if (isConflict(error)) {
         const current = error.current as T;
@@ -358,6 +392,12 @@ export class Party {
       }
       throw error;
     }
+  }
+
+  async #log(vault: Vault, action: Action, by = this.me): Promise<{ activity: Activity; sealed: Log }> {
+    const activity: Activity = { id: newId(), by, at: Date.now(), action };
+    const payload = await vault.seal('record', activity.id, encode({ type: 'activity', activity }));
+    return { activity, sealed: { id: activity.id, payload } };
   }
 
   #set(id: string, stored: StoredEntry | undefined): void {
@@ -405,10 +445,13 @@ export class Party {
     const members = (await Promise.all(snapshot.members.map(async ({ id, version, payload }) =>
       ({ id, version, ...decodeMember(await vault.unseal('member', id, payload)) })))).sort(byColour);
     const entries = new Map<string, StoredEntry>();
+    const activity: Activity[] = [];
     let unreadable = 0;
     await Promise.all(snapshot.records.map(async ({ id, version, deleted, payload }) => {
       try {
-        entries.set(id, { version, deleted, entry: decodeEntry(id, await vault.unseal('record', id, payload), info.currency) });
+        const record = decodeRecord(id, await vault.unseal('record', id, payload), info.currency);
+        if (record.type === 'activity') activity.push(record.activity);
+        else entries.set(id, { version, deleted, entry: record });
       } catch {
         if (!deleted) unreadable++;
       }
@@ -420,6 +463,7 @@ export class Party {
     this.retentionDays = snapshot.party.retentionDays;
     this.people = members;
     this.#entries = entries;
+    this.activity = activity.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
     this.unreadable = unreadable;
     this.device = snapshot.device;
     // Someone who was removed has to choose who they are again.

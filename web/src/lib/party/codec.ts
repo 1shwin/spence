@@ -34,7 +34,21 @@ export interface SavedSettlement extends Settlement {
 
 export type Entry = { type: 'expense'; expense: SavedExpense } | { type: 'settlement'; settlement: SavedSettlement };
 
-export const encode = (value: PartyInfo | MemberInfo | Entry): string => JSON.stringify({ v: 1, ...value });
+export type Settings = PartyInfo & { retentionDays: number };
+
+export type Action =
+  /** `before` is what it was, if the change replaced it. What came after is in the next one, or current. */
+  | { type: 'add' | 'edit' | 'delete' | 'restore'; record: string; before?: Entry }
+  | { type: 'member-add' | 'member-remove' | 'member-return'; member: MemberId }
+  | { type: 'member-rename'; member: MemberId; before: string; after: string }
+  | { type: 'settings'; before: Partial<Settings>; after: Partial<Settings> }
+  | { type: 'reset' };
+
+/** One line of the activity log. */
+export interface Activity { id: string; by: MemberId; at: number; action: Action }
+type LogEntry = { type: 'activity'; activity: Activity };
+
+export const encode = (value: PartyInfo | MemberInfo | Entry | LogEntry): string => JSON.stringify({ v: 1, ...value });
 
 export function decodeParty(payload: string): PartyInfo {
   const value = open(payload);
@@ -51,8 +65,46 @@ export function decodeMember(payload: string): MemberInfo {
   return { name: value.name, colour: value.colour, ...(value.removed === true && { removed: true }) };
 }
 
-export function decodeEntry(id: string, payload: string, partyCurrency: Currency): Entry {
+export function decodeRecord(id: string, payload: string, partyCurrency: Currency): Entry | LogEntry {
   const value = open(payload);
+  return value.type === 'activity' ? { type: 'activity', activity: readActivity(id, value.activity, partyCurrency) } : readEntry(id, value, partyCurrency);
+}
+
+export const decodeEntry = (id: string, payload: string, partyCurrency: Currency): Entry =>
+  readEntry(id, open(payload), partyCurrency);
+
+function readActivity(id: string, value: unknown, partyCurrency: Currency): Activity {
+  check(isObject(value) && value.id === id && isText(value.by) && isCount(value.at) && isObject(value.action));
+  const action = value.action;
+  switch (action.type) {
+    case 'add': case 'edit': case 'delete': case 'restore':
+      check(isText(action.record));
+      if (action.before !== undefined) {
+        check(isObject(action.before));
+        readEntry(action.record, action.before, partyCurrency);
+      }
+      break;
+    case 'member-add': case 'member-remove': case 'member-return':
+      check(isText(action.member));
+      break;
+    case 'member-rename':
+      check(isText(action.member) && isText(action.before) && isText(action.after));
+      break;
+    case 'settings':
+      for (const side of [action.before, action.after]) {
+        check(isObject(side));
+        const { name, currency, rates, rounding, retentionDays } = side;
+        check((name === undefined || isText(name)) && (currency === undefined || isCurrency(currency)));
+        check(rates === undefined || (isObject(rates) && Object.values(rates).every(isText)));
+        check((rounding === undefined || isText(rounding)) && (retentionDays === undefined || isCount(retentionDays)));
+      }
+      break;
+    default: check(action.type === 'reset');
+  }
+  return value as unknown as Activity;
+}
+
+function readEntry(id: string, value: Record<string, unknown>, partyCurrency: Currency): Entry {
   if (value.type === 'expense') {
     const expense = value.expense as SavedExpense;
     check(isObject(expense) && expense.id === id && isCurrency(expense.currency));

@@ -5,7 +5,7 @@
   import { clearsForPayment } from '../lib/money';
   import { ApiError, failureText } from '../lib/party/api';
   import type { SavedSettlement } from '../lib/party/codec';
-  import { differencesBetween } from '../lib/party/describe';
+  import { differencesBetween, paymentFields } from '../lib/party/describe';
   import { saveUnfinished } from '../lib/party/device';
   import type { Party } from '../lib/party/party.svelte';
   import Conflict from './Conflict.svelte';
@@ -104,16 +104,7 @@
     }
   }
 
-  function describe(payment: PaymentDraft): Record<string, string> {
-    return {
-      Amount: `${payment.amount} ${payment.currency.code}`,
-      'Exchange rate': payment.rate || 'None',
-      'Paid by': payment.from && name(payment.from, true),
-      'Paid to': payment.to && name(payment.to, true),
-      Date: payment.date,
-      Note: payment.notes.trim() || 'None',
-    };
-  }
+  const describe = (payment: PaymentDraft) => paymentFields(payment, (id) => name(id, true));
 
   function discard() {
     if (unsaved) saveUnfinished(party.id, 'payment');

@@ -21,7 +21,7 @@ const (
 	DefaultRetentionDays = 90
 	restoreDays          = 30
 	maxMembers           = 100
-	maxRecords           = 5000
+	maxRecords           = 10000
 )
 
 var (
@@ -127,7 +127,7 @@ func (s *Store) CreateParty(party Party, token string, member Entry) (cookie str
 				return err
 			}
 		}
-		cookie, err = s.addDevice(tx, party.ID, member.ID, &member.Payload)
+		cookie, err = s.addDevice(tx, party.ID, member.ID, &member.Payload, nil)
 		return err
 	})
 	return cookie, err
@@ -139,8 +139,8 @@ func (s *Store) CheckToken(partyID, token string) error {
 }
 
 // Join signs in a device as a member. If newMember is set and the member does not
-// exist yet, it is added. Any device using oldCookie is replaced.
-func (s *Store) Join(partyID, token, memberID string, newMember *string, oldCookie string) (cookie string, err error) {
+// exist yet, it is added along with the log entry. Any device using oldCookie is replaced.
+func (s *Store) Join(partyID, token, memberID string, newMember *string, oldCookie string, log *Entry) (cookie string, err error) {
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := s.checkToken(tx, partyID, token); err != nil {
 			return err
@@ -152,7 +152,7 @@ func (s *Store) Join(partyID, token, memberID string, newMember *string, oldCook
 		if _, err := tx.Exec(`UPDATE parties SET last_active = ? WHERE id = ?`, s.today(), partyID); err != nil {
 			return err
 		}
-		cookie, err = s.addDevice(tx, partyID, memberID, newMember)
+		cookie, err = s.addDevice(tx, partyID, memberID, newMember, log)
 		return err
 	})
 	return cookie, err
@@ -219,8 +219,11 @@ func (s *Store) Snapshot(partyID string) (Snapshot, error) {
 // The Save methods take the version the change was based on (0 to create) and
 // return the stored result. On ErrConflict they return the current state instead.
 // Repeating a save that already succeeded is not a conflict.
+//
+// Each can add a log entry in the same transaction. Log entries are records that
+// never change, and are erased along with the record they are about.
 
-func (s *Store) SaveParty(party Party) (Party, error) {
+func (s *Store) SaveParty(party Party, log *Entry) (Party, error) {
 	var saved Party
 	err := s.inTx(func(tx *sql.Tx) error {
 		current, err := getParty(tx, party.ID)
@@ -236,12 +239,15 @@ func (s *Store) SaveParty(party Party) (Party, error) {
 		saved.Version++
 		_, err = tx.Exec(`UPDATE parties SET payload = ?, version = ?, retention_days = ? WHERE id = ?`,
 			saved.Payload, saved.Version, saved.RetentionDays, saved.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		return addLog(tx, party.ID, "", log)
 	})
 	return saved, err
 }
 
-func (s *Store) SaveMember(partyID string, member Entry) (Entry, error) {
+func (s *Store) SaveMember(partyID string, member Entry, log *Entry) (Entry, error) {
 	var saved Entry
 	err := s.inTx(func(tx *sql.Tx) error {
 		current := Entry{ID: member.ID}
@@ -263,23 +269,30 @@ func (s *Store) SaveMember(partyID string, member Entry) (Entry, error) {
 			`INSERT INTO members (party_id, id, payload, version) VALUES (?, ?, ?, ?)
 			ON CONFLICT DO UPDATE SET payload = excluded.payload, version = excluded.version`,
 			partyID, saved.ID, saved.Payload, saved.Version)
-		return err
+		if err != nil {
+			return err
+		}
+		return addLog(tx, partyID, "", log)
 	})
 	return saved, err
 }
 
-func (s *Store) SaveRecord(partyID string, record Record) (Record, error) {
+func (s *Store) SaveRecord(partyID string, record Record, log *Entry) (Record, error) {
 	var saved Record
 	err := s.inTx(func(tx *sql.Tx) error {
 		current := Record{Entry: Entry{ID: record.ID}}
+		var isLog bool
 		err := tx.QueryRow(
-			`SELECT version, payload, deleted_on IS NOT NULL FROM records WHERE party_id = ? AND id = ?`,
-			partyID, record.ID).Scan(&current.Version, &current.Payload, &current.Deleted)
+			`SELECT version, payload, deleted_on IS NOT NULL, about IS NOT NULL FROM records WHERE party_id = ? AND id = ?`,
+			partyID, record.ID).Scan(&current.Version, &current.Payload, &current.Deleted, &isLog)
 		if errors.Is(err, sql.ErrNoRows) {
 			err = checkNew(tx, "records", partyID, record.Version, maxRecords)
 		}
 		if err != nil {
 			return err
+		}
+		if isLog {
+			return ErrExists
 		}
 		same := current.Payload == record.Payload && current.Deleted == record.Deleted
 		saved = current
@@ -298,7 +311,10 @@ func (s *Store) SaveRecord(partyID string, record Record) (Record, error) {
 			ON CONFLICT DO UPDATE SET payload = excluded.payload, version = excluded.version,
 			deleted_on = excluded.deleted_on`,
 			partyID, saved.ID, saved.Payload, saved.Version, deletedOn)
-		return err
+		if err != nil {
+			return err
+		}
+		return addLog(tx, partyID, record.ID, log)
 	})
 	return saved, err
 }
@@ -306,7 +322,7 @@ func (s *Store) SaveRecord(partyID string, record Record) (Record, error) {
 // Reset replaces a party's token and every payload, and signs out all devices
 // before signing in a new one for memberID. The snapshot must hold everything in
 // the party at its current version, or nothing changes and it returns ErrConflict.
-func (s *Store) Reset(partyID, memberID, token string, snapshot Snapshot) (cookie string, err error) {
+func (s *Store) Reset(partyID, memberID, token string, snapshot Snapshot, log *Entry) (cookie string, err error) {
 	err = s.inTx(func(tx *sql.Tx) error {
 		result, err := tx.Exec(
 			`UPDATE parties SET token_hash = ?, payload = ?, version = version + 1 WHERE id = ? AND version = ?`,
@@ -329,10 +345,13 @@ func (s *Store) Reset(partyID, memberID, token string, snapshot Snapshot) (cooki
 		if err := replaceAll(tx, "records", partyID, records); err != nil {
 			return err
 		}
+		if err := addLog(tx, partyID, "", log); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM devices WHERE party_id = ?`, partyID); err != nil {
 			return err
 		}
-		cookie, err = s.addDevice(tx, partyID, memberID, nil)
+		cookie, err = s.addDevice(tx, partyID, memberID, nil, nil)
 		return err
 	})
 	return cookie, err
@@ -365,6 +384,26 @@ func replaceAll(tx *sql.Tx, table, partyID string, entries []Entry) error {
 		} else if !found {
 			return ErrConflict
 		}
+	}
+	return nil
+}
+
+func addLog(tx *sql.Tx, partyID, about string, log *Entry) error {
+	if log == nil {
+		return nil
+	}
+	if err := checkNew(tx, "records", partyID, 0, maxRecords); err != nil {
+		return err
+	}
+	result, err := tx.Exec(`INSERT INTO records (party_id, id, payload, version, about) VALUES (?, ?, ?, 1, ?)
+		ON CONFLICT DO NOTHING`, partyID, log.ID, log.Payload, about)
+	if err != nil {
+		return err
+	}
+	if added, err := changed(result); err != nil {
+		return err
+	} else if !added {
+		return ErrExists
 	}
 	return nil
 }
@@ -410,7 +449,11 @@ func (s *Store) DeleteExpired() error {
 		if _, err := tx.Exec(`DELETE FROM devices WHERE last_seen + ? <= ?`, s.deviceDays, today); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`DELETE FROM records WHERE deleted_on + ? <= ?`, restoreDays, today)
+		if _, err := tx.Exec(`DELETE FROM records WHERE deleted_on + ? <= ?`, restoreDays, today); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM records WHERE about <> '' AND NOT EXISTS
+			(SELECT 1 FROM records r WHERE r.party_id = records.party_id AND r.id = records.about)`)
 		return err
 	})
 }
@@ -431,7 +474,7 @@ func (s *Store) checkToken(tx *sql.Tx, partyID, token string) error {
 	return nil
 }
 
-func (s *Store) addDevice(tx *sql.Tx, partyID, memberID string, newMember *string) (string, error) {
+func (s *Store) addDevice(tx *sql.Tx, partyID, memberID string, newMember *string, log *Entry) (string, error) {
 	var exists bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM members WHERE party_id = ? AND id = ?)`,
 		partyID, memberID).Scan(&exists); err != nil {
@@ -446,6 +489,9 @@ func (s *Store) addDevice(tx *sql.Tx, partyID, memberID string, newMember *strin
 		}
 		if _, err := tx.Exec(`INSERT INTO members (party_id, id, payload, version) VALUES (?, ?, ?, 1)`,
 			partyID, memberID, *newMember); err != nil {
+			return "", err
+		}
+		if err := addLog(tx, partyID, "", log); err != nil {
 			return "", err
 		}
 	}

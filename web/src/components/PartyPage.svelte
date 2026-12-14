@@ -18,6 +18,7 @@
   import { colourOf, css, textOn } from '../lib/party/colours';
   import { newId } from '../lib/party/ids';
   import { newestFirst, Party, today } from '../lib/party/party.svelte';
+  import ActivitySheet from './ActivitySheet.svelte';
   import ExpenseSheet from './ExpenseSheet.svelte';
   import Graph from './Graph.svelte';
   import Join from './Join.svelte';
@@ -55,6 +56,8 @@
   let parked = $state.raw<{ expense?: Draft | undefined; payment?: PaymentDraft | undefined }>({});
   let switching = $state(false);
   let managing = $state(false);
+  /** Shows the activity log, for everything or one expense or payment. */
+  let log = $state.raw<{ record?: string } | null>(null);
   let query = $state('');
   let toast = $state.raw<{ text: string; action?: string; run?: () => unknown } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -388,6 +391,17 @@
   {/if}
 {/snippet}
 
+{#snippet changesLink(record: string)}
+  {@const changes = party.activity.filter(({ action }) => 'record' in action && action.record === record)}
+  {@const added = changes.find(({ action }) => action.type === 'add')}
+  {@const edits = changes.filter(({ action }) => action.type === 'edit').length}
+  {#if changes.length}
+    <button class="changes" onclick={() => (log = { record })}>
+      {[...(added ? [`Added by ${name(added.by)}`] : []), ...(edits ? [edits === 1 ? 'edited once' : `edited ${edits} times`] : [])].join(', ') || 'See changes'}
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet settlementRow(settlement: SavedSettlement)}
   {@const payment = settlement.payment}
   {@const routes = payment ? paymentRoutes({ ...payment, clears: settlement.clears }) : []}
@@ -407,6 +421,7 @@
         <p>Counted as {money(payment.amountPaid)}, at {settlement.foreign.rate} {party.info.currency.code} for 1 {settlement.foreign.currency.code}.</p>
       {/if}
       {#if settlement.notes}<p class="notes">{settlement.notes}</p>{/if}
+      {@render changesLink(settlement.id)}
       <div class="actions">
         {#if payment?.amountPaid}
           <button class="quiet" onclick={() => (sheet = { kind: 'payment', draft: editPayment(settlement, party.info.currency), opened: settlement })}>Edit</button>
@@ -538,6 +553,7 @@
                     </div>
                   {/if}
                   {#if expense.notes}<p class="notes">{expense.notes}</p>{/if}
+                  {@render changesLink(expense.id)}
                   <div class="actions">
                     <button class="quiet" onclick={() => edit(expense)}>Edit</button>
                     <button class="quiet" onclick={() => duplicate(expense)}>Duplicate</button>
@@ -638,8 +654,9 @@
       onclose={() => (sheet = null)} onsaved={savedPayment} />
   {/if}
   {#if managing}
-    <ManageSheet {party} tint={css(me)} onclose={() => (managing = false)} onleave={onhome} />
+    <ManageSheet {party} tint={css(me)} onclose={() => (managing = false)} onleave={onhome} onactivity={() => (log = {})} />
   {/if}
+  {#if log}<ActivitySheet {party} record={log.record} tint={css(me)} onclose={() => (log = null)} />{/if}
 {/if}
 
 <style>
@@ -703,6 +720,7 @@
   .info p span:last-child:not(:first-child) { flex: none; }
   .info p:not(:has(span)) { display: block; }
   .list h3 { margin: 12px 0 0; color: var(--dim); font-size: 14px; font-weight: 500; }
+  .changes { min-height: 36px; color: var(--dim); font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
   .search { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--fill); }
   .shares { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); }
   .notes { white-space: pre-wrap; overflow-wrap: anywhere; }

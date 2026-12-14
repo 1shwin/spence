@@ -41,6 +41,8 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
   }
 }
 
+/** A log entry to store together with a change. */
+export type Log = { id: string; payload: string };
 type Sealed = Pick<RemoteEntry, 'id' | 'version' | 'payload'>;
 type NewMember = { id: string; payload?: string };
 
@@ -48,18 +50,18 @@ export const api = {
   create: (body: { id: string; token: string; payload: string; member: NewMember }) =>
     request<Snapshot>('POST', '', body),
   get: (party: string, token?: string) => request<Snapshot>('GET', `/${party}`, undefined, token),
-  join: (party: string, token: string, member: NewMember) =>
-    request<Snapshot>('POST', `/${party}/devices`, { member }, token),
+  join: (party: string, token: string, member: NewMember, log?: Log) =>
+    request<Snapshot>('POST', `/${party}/devices`, { member, ...(log && { log }) }, token),
   /** Replaces the link's token and everything in the party, which must be complete and up to date. */
-  reset: (party: string, body: { token: string; party: Sealed; members: Sealed[]; records: Sealed[] }) =>
+  reset: (party: string, body: { token: string; log: Log; party: Sealed; members: Sealed[]; records: Sealed[] }) =>
     request<Snapshot>('POST', `/${party}/reset`, body, undefined, 120_000),
   devices: (party: string) => request<{ devices: RemoteDevice[] }>('GET', `/${party}/devices`),
   signOut: (party: string, device: string) => request<void>('DELETE', `/${party}/devices/${device}`),
-  saveParty: ({ id, ...body }: RemoteParty) => request<RemoteParty>('PUT', `/${id}`, body),
-  saveMember: (party: string, member: RemoteEntry) =>
-    request<RemoteEntry>('PUT', `/${party}/members/${member.id}`, { version: member.version, payload: member.payload }),
-  saveRecord: (party: string, { id, ...body }: RemoteRecord) =>
-    request<RemoteRecord>('PUT', `/${party}/records/${id}`, body),
+  saveParty: ({ id, ...body }: RemoteParty, log: Log) => request<RemoteParty>('PUT', `/${id}`, { ...body, log }),
+  saveMember: (party: string, member: RemoteEntry, log: Log) =>
+    request<RemoteEntry>('PUT', `/${party}/members/${member.id}`, { version: member.version, payload: member.payload, log }),
+  saveRecord: (party: string, { id, ...body }: RemoteRecord, log: Log) =>
+    request<RemoteRecord>('PUT', `/${party}/records/${id}`, { ...body, log }),
 };
 
 export function failureText(error: unknown, result = 'Nothing was saved.'): string {
