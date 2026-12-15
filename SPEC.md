@@ -279,6 +279,7 @@ These rules belong in a form module with no user interface, tested separately li
 - "Forget this device" removes the cookie and local data.
 - Export is readable JSON, created on the device, with a warning that it is unencrypted. It leaves out deleted entries and the activity log. Importing makes a new party with its own link.
 - The offline copy is kept as the server sent it, still encrypted, and is removed when a device forgets the party or is signed out.
+- Once a device has a party, the app asks the browser not to clear its storage when space runs low, as links and unsent entries may exist nowhere else. The browser may refuse.
 - Send `noindex` and `Referrer-Policy: no-referrer`, use a strict Content Security Policy, and keep party IDs out of logs.
 - Starting rate limits: 10 new parties per hour per IP, 60 writes per minute per device, 30 joins per hour per IP, 20 failed access attempts per hour per IP. Self-hosters can configure them. **[assumed]**
 - People can write how to pay them, such as a UPI ID. It is encrypted like everything else and shown with the payment, to be copied. Anyone with the link could replace it with their own, so it always says who wrote it and when, and asks to check with the person if it is recent or was written by someone else. This does not stop someone who pretends to be them.

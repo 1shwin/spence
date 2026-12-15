@@ -113,3 +113,29 @@ test('forgetting a party leaves nothing on the device', async ({ page }) => {
   }));
   expect(left).toEqual([]);
 });
+
+test('the browser is asked to keep the data once there is a party', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const asked = window as unknown as { asked: number };
+    asked.asked = 0;
+    navigator.storage.persisted = async () => false;
+    navigator.storage.persist = async () => { asked.asked++; return true; };
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { asked: number }).asked);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Spence', exact: true })).toBeVisible();
+  expect(await asked()).toBe(0);
+  await createParty(page);
+  expect(await asked()).toBe(1);
+
+  // A device that already had the party asks too, the first time it opens it that day.
+  await page.evaluate(() => {
+    const parties = JSON.parse(localStorage.getItem('spence.parties')!);
+    localStorage.setItem('spence.parties', JSON.stringify([{ ...parties[0], opened: '2026-01-01' }]));
+  });
+  await page.reload();
+  await expect.poll(asked).toBe(1);
+  await context.close();
+});

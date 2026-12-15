@@ -54,10 +54,25 @@ function save(parties: KnownParty[]): void {
   }
 }
 
+let asked = false;
+
+/** Asks the browser not to clear links and unsent entries when space runs low. It may say no. */
+async function keepStorage(): Promise<void> {
+  if (asked) return;
+  asked = true;
+  try {
+    // Some browsers ask the person, so not again once it is granted.
+    if (!(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    // Older browsers cannot do this, and neither can pages without HTTPS.
+  }
+}
+
 /** Moves a party to the top of the list, keeping whatever else is known about it. */
 export function rememberParty(party: KnownParty): void {
   const known = knownParties();
   save([{ ...known.find(({ id }) => id === party.id), ...party }, ...known.filter(({ id }) => id !== party.id)]);
+  void keepStorage();
 }
 
 export function rememberBalance(id: string, amount: number, currency: Currency): void {
