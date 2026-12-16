@@ -4,8 +4,12 @@
   import { cubicInOut } from 'svelte/easing';
   import { speed } from '../lib/motion';
   import { panelOrigin } from '../lib/origin';
+  import { wide } from '../lib/screen';
 
-  /** A full-screen panel that grows out of the button that opened it. */
+  /**
+   * A full-screen panel that grows out of the button that opened it. On a wide screen
+   * it slides in at the side instead, so that the graph stays in view.
+   */
   let { title, tint, instant = false, heading, unsaved = false, onclose, children }: {
     title: string;
     /** Colour the panel starts as, so that it seems to be the button growing. */
@@ -44,19 +48,27 @@
   }
 
   const duration = () => (instant ? 0 : speed('panel'));
+  /** Pressing the page beside the panel closes it. */
+  function beside(event: PointerEvent) {
+    if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) close();
+  }
+
   const between = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
 
   /** A circle of colour grows from the button, then turns into the panel. */
   function reveal(_: Element) {
+    const easing = cubicInOut;
+    if (wide.current) return { duration: duration() * 0.7, easing, css: (t: number) => `translate: ${(1 - t) * 100}%; --shade: ${t}` };
     return {
       duration: duration(),
-      easing: cubicInOut,
+      easing,
       css: (t: number) =>
         `clip-path: circle(${between(t, 0, 0.75) * 150}% at ${origin.x}px ${origin.y}px); background-color: color-mix(in srgb, var(--bg) ${between(t, 0.55, 1) * 100}%, ${start})`,
     };
   }
 
   function arrive(_: Element) {
+    if (wide.current) return { duration: 0 };
     return {
       duration: duration(),
       easing: cubicInOut,
@@ -70,6 +82,7 @@
   transition:reveal
   onintroend={(event) => event.target === dialog && focusField()}
   aria-label={title}
+  onpointerdown={beside}
   oncancel={(event) => { event.preventDefault(); close(); }}
 >
   <div class="inner" transition:arrive>
@@ -109,4 +122,10 @@
   .keep { margin-top: 8px; background: var(--ink); color: var(--bg); }
   .discard { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  @media (min-width: 900px) {
+    dialog { inset: 0 0 0 auto; width: 460px; box-shadow: 0 0 40px rgb(0 0 0 / 0.12); }
+    dialog::backdrop { background: rgb(0 0 0 / calc(var(--shade, 1) * 0.18)); }
+    .scrim { align-items: center; }
+    .ask { max-width: 400px; margin: auto; border-radius: var(--sheet); }
+  }
 </style>

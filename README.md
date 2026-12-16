@@ -1,3 +1,5 @@
+<img src="web/public/icon.svg" width="72" alt="">
+
 # Spence
 
 A privacy-first, mobile-first way to split expenses. No login, and easy to self-host.

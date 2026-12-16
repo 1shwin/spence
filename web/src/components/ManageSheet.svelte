@@ -11,6 +11,7 @@
   import { share } from '../lib/party/share';
   import Devices from './Devices.svelte';
   import Fold from './Fold.svelte';
+  import Icon from './Icon.svelte';
   import Install from './Install.svelte';
   import Marble from './Marble.svelte';
   import PartySettings from './PartySettings.svelte';
@@ -31,7 +32,9 @@
   } = $props();
 
   const link = $derived(location.origin + partyPath(party));
-  const qr = $derived(encode(link, { border: 2 }));
+  const qr = $derived(encode(link, { border: 2, ecc: 'Q' }));
+  /** The logo covers a few squares in the middle, which the code can do without. */
+  const badge = $derived(qr.size * 0.19);
   const squares = $derived(
     qr.data.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : []))).join(''),
   );
@@ -167,8 +170,12 @@
   <section>
     <h3>Invite</h3>
     <p>Anyone with this link can see and change everything in the party. It is also the only key, so keep a copy: if everyone loses it, the party cannot be recovered.</p>
-    <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} /></svg>
-    <button class="save" onclick={invite}>Share link</button>
+    <svg viewBox="0 0 {qr.size} {qr.size}" role="img" aria-label="QR code for the party link"><path d={squares} />
+      <g transform="translate({qr.size / 2} {qr.size / 2}) scale({badge / 100})">
+        <rect x="-50" y="-50" width="100" height="100" rx="24" fill="#fff" />
+        <circle cy="-17" r="15" fill="#ffc93c" /><circle cx="-21" cy="18" r="15" fill="#ff6f91" /><circle cx="21" cy="18" r="15" fill="#4b63ff" />
+      </g></svg>
+    <button class="save" onclick={invite}><Icon name="share" /> Share link</button>
     <input class="url" readonly value={link} aria-label="Party link" onfocus={(e) => e.currentTarget.select()} />
   </section>
 
@@ -264,7 +271,7 @@
   .confirm { display: grid; gap: 14px; }
   .toasts { position: sticky; bottom: 20px; z-index: 1; margin-top: auto; pointer-events: none; }
   section { display: grid; gap: 14px; margin-top: 12px; }
-  svg { width: min(220px, 70%); margin: auto; border-radius: var(--box); background: #fff; }
+  svg[role='img'] { width: min(220px, 70%); margin: auto; border-radius: var(--box); background: #fff; }
   path { fill: #17151a; }
   .url { width: 100%; }
 </style>

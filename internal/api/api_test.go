@@ -268,3 +268,19 @@ func TestReset(t *testing.T) {
 	h.send(200, "GET", base, "", next)
 	h.send(200, "GET", base, "", "Authorization: Bearer "+fresh)
 }
+
+func TestLinkPreviewHasFullAddress(t *testing.T) {
+	page := fstest.MapFS{"index.html": {Data: []byte(`<meta property="og:image" content="/preview.png" />`)}}
+	for host, want := range map[string]string{
+		"spence.example.com": `content="https://spence.example.com/preview.png"`,
+		`a"><script>`:        `content="https://a&#34;&gt;&lt;script&gt;/preview.png"`,
+	} {
+		r := httptest.NewRequest("GET", "/p/"+partyID, nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		servePage(page)(w, r)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("host %q: got %s", host, w.Body)
+		}
+	}
+}

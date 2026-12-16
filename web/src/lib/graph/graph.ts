@@ -51,6 +51,8 @@ const mixColour = (a: RGB, b: RGB, t: number) => a.map((v, i) => mix(v, b[i]!, c
 
 /** Draws the arrows on a canvas and moves the marbles, which are ordinary buttons. */
 export class Graph {
+  /** The size of marbles in a small group, which everything else follows. */
+  base = 26;
   radius = 26;
   /** Colour of arrows that are not emphasised. */
   quiet: RGB = [220, 220, 220];
@@ -123,7 +125,7 @@ export class Graph {
     const first = !this.#scene;
     const cleared = Boolean(this.#scene?.debts.length) && !scene.debts.length;
     this.#scene = scene;
-    this.radius = 26 * Math.sqrt(4 / Math.max(4, scene.people.length));
+    this.radius = this.base * Math.sqrt(4 / Math.max(4, scene.people.length));
     this.#layout();
 
     const paid = this.#paid;
@@ -200,7 +202,7 @@ export class Graph {
     const count = scene.people.length;
     const settled = !scene.debts.length;
     // When nobody owes anything, everyone gathers in the middle.
-    const ring = Math.max((count * 2.35 * this.radius) / (2 * Math.PI), count > 1 ? this.radius * 1.45 : 0);
+    const ring = count > 1 ? Math.max((count * 2.35 * this.radius) / (2 * Math.PI), this.radius * 1.45) : 0;
     const angleOf = (i: number) => Math.PI / 2 + (i / count) * Math.PI * 2;
     const [middle, centre] = this.#centre;
     const ids = new Set(scene.people.map((person) => person.id));
@@ -214,9 +216,9 @@ export class Graph {
         this.#people.set(id, person);
       }
       person.colour = colour;
-      const room = Math.max(0, (this.#height - this.#top) / 2 - 36);
+      const room = Math.max(0, (this.#height - this.#top) / 2 - this.base - 10);
       const [across, down] = this.#folded ? [this.#ring, this.#ring]
-        : settled ? [ring, Math.min(ring, room)] : [this.#width / 2 - 34, room];
+        : settled ? [ring, Math.min(ring, room)] : [this.#width / 2 - this.base - 8, room];
       person.x.target = middle + Math.cos(angle) * across;
       person.y.target = centre + Math.sin(angle) * down;
     });

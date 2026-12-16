@@ -102,3 +102,10 @@ option { background: var(--bg); color: var(--ink); }
 }
 /* What differs between the two forms comes in; what they share stays still. */
 .entry.arriving > :nth-child(n + 2):not(.dock) { animation: arrive var(--normal) var(--out) backwards; --from-y: 12px; }
+
+@media (hover: hover) {
+  .chip { transition: scale var(--normal) var(--spring), background-color var(--quick); }
+  button.chip:not(.bad, :disabled):hover { background: color-mix(in srgb, var(--fill), var(--ink) 8%); }
+  .primary:not(.second, :disabled):hover { background: color-mix(in srgb, var(--ink), var(--bg) 16%); }
+}
+@media (min-width: 900px) { .page { padding-top: 9vh; } }

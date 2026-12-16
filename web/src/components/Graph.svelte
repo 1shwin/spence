@@ -5,17 +5,21 @@
   import type { PlannedPayment } from '../lib/money';
   import { colourOf, css, textOn, type RGB } from '../lib/party/colours';
   import type { Member } from '../lib/party/party.svelte';
+  import { wide } from '../lib/screen';
 
-  let { people, scene, focus, folded, onfocus, onfold, children }: {
+  let { people, scene, focus, folded = false, onfocus, onfold, decorative = false, children }: {
     people: Member[];
     scene: Omit<Scene, 'people'>;
     focus: string | null;
     /** Keeps only a small circle of marbles, beside what is above the graph. */
-    folded: boolean;
+    folded?: boolean;
     onfocus: (id: string) => void;
-    onfold: () => void;
+    /** Only there to look at, so the keyboard skips it. */
+    decorative?: boolean;
+    /** Without it, the graph cannot be hidden. */
+    onfold?: (() => void) | undefined;
     /** What goes above the graph. */
-    children: Snippet;
+    children?: Snippet;
   } = $props();
 
   let canvas: HTMLCanvasElement;
@@ -24,7 +28,8 @@
   let high = $state(0);
   let graph = $state.raw<Graph>();
 
-  const radius = $derived(26 * Math.sqrt(4 / Math.max(4, people.length)));
+  const base = $derived(wide.current ? 36 : 26);
+  const radius = $derived(base * Math.sqrt(4 / Math.max(4, people.length)));
 
   export const pay = (payment: PlannedPayment) => graph?.pay(payment);
   export const bump = (id: string) => graph?.bump(id);
@@ -54,6 +59,7 @@
   $effect(() => {
     if (!graph) return;
     graph.reducedMotion = prefersReducedMotion.current;
+    graph.base = base;
     graph.fold(folded);
     graph.show({ ...scene, people: people.map(({ id, colour }) => ({ id, colour: colourOf(colour) })) });
   });
@@ -61,10 +67,15 @@
 
 <div class="around" style:--fold="{FOLDED}px" style:--top="{high}px" style:--least="{people.length > 8 ? 200 : 150}px">
 <div class="top" bind:this={top} bind:offsetHeight={high}>
-  <div>{@render children()}</div>
-  <button class="fold" class:folded aria-expanded={!folded} aria-label={folded ? 'Show the graph' : 'Hide the graph'} onclick={onfold}><i class="chevron"></i></button>
+  <div>{@render children?.()}</div>
+  {#if onfold}<button class="fold" class:folded aria-expanded={!folded} aria-label={folded ? 'Show the graph' : 'Hide the graph'} onclick={onfold}><i class="chevron"></i></button>{/if}
 </div>
-<div class="stage" class:folded></div>
+<div class="stage" class:folded>
+  {#if people.length === 1}
+    <!-- Places for the people who have not been invited yet. -->
+    <svg viewBox="0 0 160 160">{#each { length: 4 } as _, i (i)}<circle cx="80" cy="26" r="17" transform="rotate({i * 90} 80 80)" />{/each}</svg>
+  {/if}
+</div>
 <div class="graph" class:folded inert={folded} bind:this={box}>
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
   {#each people as person, i (person.id)}
@@ -72,6 +83,7 @@
     <button
       class="marble"
       data-id={person.id}
+      tabindex={decorative ? -1 : undefined}
       aria-label="Show {i ? person.name : 'you'}"
       aria-pressed={focus === person.id}
       style:width="{radius * 2}px"
@@ -94,6 +106,11 @@
   .fold.folded .chevron { opacity: 0; }
   .stage { height: var(--full); transition: height calc(var(--normal) * 1.6) var(--out); }
   .stage.folded { height: 0; }
+  .stage { display: grid; place-items: center; overflow: hidden; }
+  svg { height: min(100%, 180px); transition: opacity var(--quick); }
+  .folded svg { opacity: 0; }
+  circle { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 5 5.7; }
+  @media (min-width: 900px) { .around { --full: clamp(260px, 60vh, 520px); } svg { height: 250px; } }
   /* Covers what is above it too, so that the marbles can move there. It never changes size. */
   .graph { position: absolute; z-index: 2; inset: 0 -8px auto; height: calc(var(--top) + var(--full)); pointer-events: none; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

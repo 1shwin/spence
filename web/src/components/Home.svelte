@@ -1,14 +1,20 @@
 <script lang="ts">
+  import { scale } from 'svelte/transition';
+  import { speed } from '../lib/motion';
   import { ApiError } from '../lib/party/api';
   import { currencies, currencyName, likelyCurrency } from '../lib/party/currencies';
-  import { colourOf, css } from '../lib/party/colours';
   import { expiryOf, knownParties, loadWaiting, readLink, type KnownParty } from '../lib/party/device';
   import { Party } from '../lib/party/party.svelte';
   import { dayInText, dayName } from '../lib/party/describe';
   import { formatMoney } from '../lib/form/amount';
+  import Demo from './Demo.svelte';
+  import Icon from './Icon.svelte';
   import Import from './Import.svelte';
   import Install from './Install.svelte';
+  import Logo from './Logo.svelte';
+  import Marble from './Marble.svelte';
   import Privacy from './Privacy.svelte';
+  import Scene from './Scene.svelte';
   import { InsecureError } from '../lib/party/vault';
 
   let { onopen: show }: { onopen: (party: { id: string; secret: string }) => void } = $props();
@@ -87,21 +93,24 @@
 <svelte:window onpopstate={() => (view = current())} />
 
 {#key view}
-<main class="page arrive" class:form={view !== 'home'}>
+<main class="page arrive" class:form={view !== 'home'} class:landing={view === 'home' && !known.length}>
   {#if view === 'home'}
-    {#if !known.length}
-      <div class="ring" aria-hidden="true">
-        {#each { length: 7 } as _, i (i)}<i style:background={css(colourOf(i))} style:--turn="{i / 7}turn"></i>{/each}
-      </div>
-    {/if}
     <div class="title">
-      <h1>Spence</h1>
+      <h1><Logo />Spence</h1>
       {#if !known.length}<p class="dim">Split expenses with a group. No account needed, just a link.</p>{/if}
     </div>
     <div class="start">
       <button class="primary" onclick={() => go('new')}>New party</button>
       <button class="primary second" onclick={() => go('join')}>Join a party</button>
     </div>
+    {#if !known.length}
+      <div class="demo"><Demo /></div>
+      <ul class="points">
+        <li><Icon name="link" size={22} /><span><b>No account</b><small>Send a link, and everyone is in.</small></span></li>
+        <li><Icon name="lock" size={22} /><span><b>Private</b><small>Names and amounts are encrypted on your device.</small></span></li>
+        <li><Icon name="offline" size={22} /><span><b>Works offline</b><small>Add things without signal. They are sent later.</small></span></li>
+      </ul>
+    {/if}
     {#if known.length}
       <section>
         <h2>Your parties</h2>
@@ -110,13 +119,14 @@
             {@const expiry = expiryOf(party)}
             {@const waiting = loadWaiting(party.id).length}
             <button onclick={() => onopen(party)}>
+              {#if party.me}<Marble {...party.me} size={36} />{:else}<i class="nobody"></i>{/if}
               <span>
                 {party.name}
-                {#if balanceText(party)}<small>{balanceText(party)}</small>{/if}
+                {#if balanceText(party)}<small class:due={party.balance?.amount}>{balanceText(party)}</small>{/if}
                 {#if waiting}<small>{waiting} not sent yet. Open it while online to send {waiting === 1 ? 'it' : 'them'}.</small>{/if}
                 {#if expiry}<small>{expiry.chosen ? `${expiry.passed ? 'Was to be' : 'Will be'} deleted for everyone on ${dayName(expiry.date)}.` : expiry.passed ? 'May have been deleted, as it was not used for a long time.' : `May be deleted on ${dayName(expiry.date)}. Open it to keep it.`}</small>{/if}
               </span>
-              <i></i>
+              <i class="onward"></i>
             </button>
           {/each}
         </nav>
@@ -132,7 +142,10 @@
           <input bind:value={name} required maxlength="40" placeholder="Goa weekend" autocomplete="off" />
         </label>
         <label class="field">Your name
-          <input bind:value={myName} required maxlength="30" autocomplete="given-name" />
+          <span class="me">
+            <input bind:value={myName} required maxlength="30" autocomplete="given-name" />
+            {#if myName.trim()}<span class="marble" transition:scale={{ start: 0.3, duration: speed('normal') }}><Marble name={myName.trim()} colour={0} size={34} /></span>{/if}
+          </span>
         </label>
         <label class="field">Currency
           <select bind:value={code}>
@@ -150,6 +163,7 @@
         <Import {onopen} />
       </section>
     {:else}
+      <Scene kind="join" />
       <h1>Join a party</h1>
       <p>Open the link someone sent you, or scan the code on their phone with your camera. If that opened in another app, paste the link here.</p>
       <form onsubmit={openLink}>
@@ -172,6 +186,7 @@
   form, nav { display: grid; gap: 18px; }
   nav { gap: 8px; }
   .title { display: grid; gap: 8px; }
+  .title h1 { display: flex; align-items: center; gap: 10px; }
   /* Both are ways to begin, so they look alike, apart from which comes first. */
   .start { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .start .primary { padding: 0 8px; }
@@ -185,11 +200,32 @@
     min-height: 64px; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
     border-radius: var(--box); background: var(--fill); font-size: 18px; font-weight: 600; text-align: left; overflow-wrap: anywhere;
   }
-  nav i { flex: none; width: 8px; height: 8px; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: -45deg; }
+  nav button > span { flex: 1; }
+  .due { color: var(--ink); font-weight: 600; }
+  .nobody { flex: none; width: 36px; height: 36px; border: 2px dashed var(--line); border-radius: 50%; }
+  .onward { flex: none; width: 8px; height: 8px; border: solid var(--dim); border-width: 0 2px 2px 0; rotate: -45deg; }
   .back { align-self: start; min-height: 44px; margin: -10px 0 -10px; font-weight: 600; }
   .back::before { content: '‹'; margin-right: 8px; color: var(--dim); }
   .more { margin-top: auto; }
-  /* Everyone in a circle, as when a party is settled. */
-  .ring { position: relative; width: 150px; height: 150px; margin: 24px auto 0; }
-  .ring i { position: absolute; inset: 0; margin: auto; width: 46px; height: 46px; border-radius: 50%; transform: rotate(var(--turn)) translateY(-54px); }
+  .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+  .points li { display: flex; gap: 14px; }
+  .points b { display: block; font-weight: 600; line-height: 1.4; }
+  .me { position: relative; }
+  .marble { position: absolute; right: 8px; top: 8px; }
+  .me input { padding-right: 50px; }
+  @media (hover: hover) {
+    nav button { transition: background-color var(--quick); }
+    nav button:hover { background: color-mix(in srgb, var(--fill), var(--ink) 8%); }
+    .second:hover { background: color-mix(in srgb, var(--fill), var(--ink) 8%); }
+  }
+  /* What it is on the left, and the graph to try on the right. */
+  @media (min-width: 900px) {
+    .landing { max-width: 1120px; display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr) minmax(0, 1.1fr); gap: 28px 80px; padding-inline: 32px; }
+    .landing h1 { font-size: 56px; }
+    .landing h1 :global(svg) { width: 52px; height: 52px; }
+    .landing .title p { font-size: 20px; }
+    .landing .demo { grid-area: 1 / 2 / 4 / 3; }
+    .landing .points { margin-top: 12px; align-self: start; }
+    .landing .more { grid-column: 1 / -1; align-self: end; }
+  }
 </style>

@@ -134,6 +134,9 @@ Arrows move and merge; they never fade in or out:
 - Black and white, except for people. Each person has one colour everywhere in the app.
 - Colour is never the only signal: lists always use names.
 - One font, Figtree, served by Spence itself.
+- The logo is three marbles. Pictures are made only of flat marbles, arrows and dashed circles for what is missing, and appear only where a screen has little else on it.
+- Icons are thin lines from Lucide, always beside a word except in the search box.
+- A link sent in a chat shows the same picture and text for every party, as the server knows nothing about them.
 - Light and dark themes follow the device, on every screen. Panels use the same background as the page, never the opposite theme.
 - **Uncluttered by default.** A row shows who, what and how much, and an expense also shows your share of it, or that it was not split with you. Explanations, such as which expenses a debt comes from or whose debts a payment clears, appear as text when the row is opened.
 - Each tab answers one question. **History** is what happened: expenses and recorded payments, by date. **Balances** is where everyone stands: net amounts that open into the specific debts, and those into their expenses. **Settle up** is what is left to pay. A payment is therefore only ever in one place, and marking one paid moves it to History.
@@ -152,14 +155,17 @@ Arrows move and merge; they never fade in or out:
 - Anything that filters the list shows a button that clears it.
 - Buttons sit in the middle and are as wide as the page, or share its width. Only a button that acts on one row sits at the end of that row.
 - The home screen has two ways to begin, a new party or joining one, and below them the parties on this device. Each way has its own screen, which the back button closes.
+- Until there is a party on the device, the home screen also has a small graph with made-up debts to try, and three short reasons to use Spence. This is the only place where the wording is playful.
+- On a wide screen, from 900 pixels, the balance and graph stay on the left and the tabs and their list are on the right. The graph is larger and cannot be hidden. Panels slide in at the right side, so that the graph stays in view, and pressing the page beside one closes it.
+- With a mouse, pointing at a row shows its people in the graph, as opening it does. With a keyboard, N adds an expense and / searches. Both are shortcuts for what visible buttons do.
 - Managing a party starts with people and the invitation. Everything else is folded under its heading.
 - Balances starts with what everyone spent together and your share of it.
 - What other people added or changed since this device last showed the party says "New" or "Changed", with one button that lists all of it. This is worked out on the device, so the server does not learn what was read.
 - When a payment is smaller than the debt between the same two people, opening it says who covers the rest.
-- Panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.
+- On a phone, panels open as a circle of your colour growing from the button. The keyboard waits until that has finished.
 - You come first. Suggested payments between other people are collapsed into one line.
 - "Mark paid" is a button on each payment's row, with no need to open it. Opening the row also offers to record a different amount. Undo is offered straight away, and the payment can be edited or deleted in History at any time.
-- The add button is in your own colour.
+- The add button is in your own colour. On a wide screen it says "Add expense".
 - **No hidden gestures.** Every action has a visible button. Swiping was considered and left out: it has to be taught, clashes with scrolling and the iPhone's back swipe, and is easy to do by accident. It can be added later as a shortcut if buttons prove too slow.
 
 ### Motion

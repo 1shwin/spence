@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"errors"
+	"html"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -19,6 +21,9 @@ func servePage(web fs.FS) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
+		// Link previews need a full address. It is always HTTPS, which Spence needs anyway.
+		image := `content="https://` + html.EscapeString(r.Host) + `/preview.png"`
+		page = bytes.Replace(page, []byte(`content="/preview.png"`), []byte(image), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(page)

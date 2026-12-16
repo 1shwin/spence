@@ -3,6 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 
+/** Never needed by the app itself, so not kept for offline use. */
+const ONLINE_ONLY = ['preview.png', 'licenses.txt'];
+
 /** Writes sw.js with the list of files to keep for offline use. */
 function serviceWorker(): Plugin {
   return {
@@ -18,7 +21,7 @@ function serviceWorker(): Plugin {
         hash.update(name).update(file.type === 'chunk' ? file.code : file.source);
         if (name !== 'index.html') files.push(`/${name}`);
       }
-      for (const name of readdirSync('public').filter((name) => !name.startsWith('.')).sort()) {
+      for (const name of readdirSync('public').filter((name) => !name.startsWith('.') && !ONLINE_ONLY.includes(name)).sort()) {
         hash.update(name).update(readFileSync(`public/${name}`));
         files.push(`/${name}`);
       }

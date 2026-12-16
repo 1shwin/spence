@@ -3,6 +3,7 @@
   import { scale, slide } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import { speed } from '../lib/motion';
+  import { wide } from '../lib/screen';
   import { formatMoney } from '../lib/form/amount';
   import {
     breakDownExpense, calculateBill, paymentRoutes, type ClearedDebt, type Debt, type DebtSource, type PlannedPayment, type Route, type SourcedDebt,
@@ -14,7 +15,7 @@
   import { expiryOf, graphHidden, knownParties, lastLook, loadUnfinished, rememberGraph, rememberLook, partyPath, rememberBalance, type Unfinished } from '../lib/party/device';
   import { copy, share } from '../lib/party/share';
   import type { SavedSettlement } from '../lib/party/codec';
-  import { arrowKey, type Scene } from '../lib/graph/graph';
+  import { arrowKey, type Scene as GraphScene } from '../lib/graph/graph';
   import { failureText } from '../lib/party/api';
   import { colourOf, css, textOn } from '../lib/party/colours';
   import { newId } from '../lib/party/ids';
@@ -23,11 +24,13 @@
   import ExpenseSheet from './ExpenseSheet.svelte';
   import FilterSheet from './FilterSheet.svelte';
   import Graph from './Graph.svelte';
+  import Icon from './Icon.svelte';
   import Join from './Join.svelte';
   import Marble from './Marble.svelte';
   import PaymentSheet from './PaymentSheet.svelte';
   import ManageSheet from './ManageSheet.svelte';
   import Roll from './Roll.svelte';
+  import Scene from './Scene.svelte';
   import Toast, { type Message } from './Toast.svelte';
 
   let { id, secret, onhome }: { id: string; secret: string; onhome: () => void } = $props();
@@ -84,7 +87,7 @@
   const money = (amount: number) => formatMoney(amount, party.info.currency);
   // Kept for the list of parties.
   $effect(() => {
-    if (party.status === 'ready' && !party.offline) rememberBalance(party.id, party.balances.get(party.me) ?? 0, party.info.currency);
+    if (party.status === 'ready' && !party.offline) rememberBalance(party.id, party.balances.get(party.me) ?? 0, party.info.currency, marble(party.me));
   });
   const me = $derived(colourOf(party.member(party.me).colour));
   const ordered = $derived([
@@ -177,13 +180,20 @@
     mine: party.plan.payments.filter(involves), others: focus ? [] : party.plan.payments.filter((p) => !involves(p)),
   });
 
-  const highlight = $derived.by((): Scene['highlight'] => {
+  /** The row under the mouse, which the graph shows unless another one is open. */
+  let pointed = $state<string | null>(null);
+  function point(event: PointerEvent) {
+    if (event.pointerType === 'mouse') pointed = (event.target as Element).closest<HTMLElement>('[data-row]')?.dataset.row ?? null;
+  }
+
+  const highlight = $derived.by((): GraphScene['highlight'] => {
     if (openDebt) return { arrow: openDebt };
-    if (open?.startsWith('arrow:')) return { arrow: open.slice(6) };
-    if (open?.startsWith('person:')) return { people: [open.slice(7)], arrowsOf: open.slice(7) };
-    const payment = open && party.settlements.find((s) => s.id === open)?.payment;
+    const row = open ?? (focus ? null : pointed);
+    if (row?.startsWith('arrow:')) return { arrow: row.slice(6) };
+    if (row?.startsWith('person:')) return { people: [row.slice(7)], arrowsOf: row.slice(7) };
+    const payment = row && party.settlements.find((s) => s.id === row)?.payment;
     if (payment) return { people: [payment.from, payment.to] };
-    const expense = open && party.expenses.find((e) => e.id === open);
+    const expense = row && party.expenses.find((e) => e.id === row);
     if (expense) return { people: [...expense.payers.map((payer) => payer.member), ...peopleIn(expense)] };
     return focus ? { people: [focus], arrowsOf: focus } : null;
   });
@@ -327,7 +337,7 @@
     const position = (key: Tab) => tabs.findIndex(([other]) => other === key);
     direction = Math.sign(position(next) - position(tab));
     tab = next;
-    open = openDebt = null;
+    open = openDebt = pointed = null;
     if (listBox) listBox.scrollTop = 0;
   }
   function look(member: string) {
@@ -461,7 +471,27 @@
   }
 
   const moving = $derived({ duration: speed('normal') });
+
+  const addName = $derived(wide.current ? '“Add expense” button' : 'plus button');
+
+  let search = $state<HTMLInputElement>();
+  /** N adds an expense and / searches, unless something is being typed or a panel is open. */
+  async function shortcut(event: KeyboardEvent) {
+    if (party.status !== 'ready' || switchingPerson || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.defaultPrevented) return;
+    if (document.querySelector('dialog[open]') || (event.target as Element).closest?.('input, textarea, select')) return;
+    if (event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      add();
+    } else if (event.key === '/') {
+      event.preventDefault();
+      if (tab !== 'history') select('history');
+      await tick();
+      search?.focus();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={shortcut} />
 
 <svelte:head><title>{party.info.name ? `${party.info.name} · Spence` : 'Spence'}</title></svelte:head>
 
@@ -601,6 +631,18 @@
   </button>
 {/snippet}
 
+{#snippet bar()}
+  <div class="bar">
+    <div class="tabs" role="group" aria-label="View">
+      <span class="marker" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
+      {#each tabs as [key, label] (key)}
+        <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
+      {/each}
+    </div>
+    <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} aria-keyshortcuts="n" title={wide.current ? 'Shortcut: N' : undefined} onclick={() => add()}>{#if wide.current}<Icon name="plus" /> Add expense{/if}</button>
+  </div>
+{/snippet}
+
 {#if party.status === 'join' || switchingPerson}
   <Join {party} oncancel={switchingPerson && party.status === 'ready' ? () => (switchingPerson = false) : undefined} ondone={() => (switchingPerson = false)} />
 {:else if party.status !== 'ready'}
@@ -608,6 +650,7 @@
     {#if party.status === 'loading'}
       <p class="dim wait">Opening…</p>
     {:else}
+      <Scene kind="lost" />
       <h1>
         {party.status === 'denied' ? 'This link does not work'
           : party.status === 'offline' ? 'You are offline'
@@ -628,8 +671,9 @@
   <main class="party-page arrive">
     <header>
       <button class="party" onclick={onhome} aria-label="All parties, now in {party.info.name}">{party.info.name}</button>
-      <button class="chip" onclick={() => (managing = {})}>{alone && party.hasEntries ? 'Invite people' : 'Manage'}</button>
+      <button class="chip" onclick={() => (managing = {})}><Icon name="people" /> {alone && party.hasEntries ? 'Invite people' : 'Manage'}</button>
     </header>
+    <div class="notices">
     {#if party.offline}
       <p class="offline" role="status" transition:slide={moving}>No connection. What you add now is sent later. Last updated {lastUpdated}.</p>
     {/if}
@@ -643,7 +687,10 @@
         </div>
       </div>
     {/if}
-    <Graph bind:this={graph} people={ordered} {scene} {focus} {folded} onfocus={look} onfold={() => rememberGraph((folded = !folded))}>
+    </div>
+    <div class="left">
+    <Graph bind:this={graph} people={ordered} {scene} {focus} folded={folded && !wide.current} onfocus={look}
+      onfold={wide.current ? undefined : () => rememberGraph((folded = !folded))}>
       {@const shown = (balance > 0 ? '+' : '') + money(balance)}
       <p class="dim whose">
         {name(who, true)}
@@ -655,7 +702,11 @@
       </p>
       <div class="big" style:--length={shown.length}><Roll text={shown} /></div>
     </Graph>
-    <div class="list" bind:this={listBox}>
+    </div>
+    {#if wide.current}{@render bar()}{/if}
+    <!-- Only shows in the graph what the row says, and the same is shown by opening it. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="list" bind:this={listBox} onpointerover={point} onpointerleave={() => (pointed = null)}>
       {#if party.unreadable}
         <p class="dim notice">{party.unreadable} {party.unreadable === 1 ? 'entry' : 'entries'} could not be read and {party.unreadable === 1 ? 'is' : 'are'} not counted. Reload to update Spence.</p>
       {/if}
@@ -666,8 +717,9 @@
         {/if}
         {#if party.expenses.length + party.settlements.length > 5 || searching}
           <div class="find">
-            <input type="search" placeholder="Search" aria-label="Search history" autocomplete="off" bind:value={query} />
-            <button class="chip" onclick={() => (filtering = true)}>Filter</button>
+            <i class="lens"><Icon name="search" /></i>
+            <input type="search" placeholder="Search" aria-label="Search history" autocomplete="off" aria-keyshortcuts="/" bind:this={search} bind:value={query} />
+            <button class="chip" onclick={() => (filtering = true)}><Icon name="filter" /> Filter</button>
           </div>
         {/if}
         {#if filters.length}
@@ -678,7 +730,7 @@
           </div>
         {/if}
         {#each items as { id: key, date, expense, settlement }, i (key)}
-          <div class="item" class:first={date !== items[i - 1]?.date} transition:slide={moving} animate:flip={moving}>
+          <div class="item" data-row={key} class:first={date !== items[i - 1]?.date} transition:slide={moving} animate:flip={moving}>
             {#if date !== items[i - 1]?.date}<h3>{dayName(date)}</h3>{/if}
             {#if settlement}{@render settlementRow(settlement)}{:else if expense}
               {@const share = sharesOf(expense, party.info.currency, party.info.rounding).get(who)}
@@ -730,10 +782,10 @@
           {#if alone && !searching && !focus}
             <div class="empty start">
               <button class="primary" onclick={() => (managing = {})}>Invite people</button>
-              <p class="dim">Or add your first expense with the plus button.</p>
+              <p class="dim">Or add your first expense with the {addName}.</p>
             </div>
           {:else}
-            <p class="empty dim">{searching ? 'Nothing found.' : focus ? `Nothing with ${name(focus)} yet.` : 'Add your first expense with the plus button.'}</p>
+            <p class="empty dim">{searching ? 'Nothing found.' : focus ? `Nothing with ${name(focus)} yet.` : `Add your first expense with the ${addName}.`}</p>
           {/if}
         {/each}
       {:else if tab === 'balances'}
@@ -745,7 +797,7 @@
         {/if}
         {#each unsettled as person (person.id)}
           {@const shown = focus === person.id || open === `person:${person.id}`}
-          <div class="person" class:shown transition:slide={moving} animate:flip={moving}>
+          <div class="person" data-row="person:{person.id}" class:shown transition:slide={moving} animate:flip={moving}>
             <button class="row" aria-expanded={shown} onclick={() => togglePerson(person.id)}>
               <Marble name={person.name} colour={person.colour} />
               <span>
@@ -773,14 +825,14 @@
         {/if}
       {:else}
         {#each plan.mine as payment (arrowKey(payment.from, payment.to))}
-          <div class="item" transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
+          <div class="item" data-row="arrow:{arrowKey(payment.from, payment.to)}" transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
         {/each}
         {#if plan.others.length}
           {@const shown = showOthers || !plan.mine.length}
           {#if plan.mine.length}{@render othersToggle(plan.others.length, shown)}{/if}
           {#if shown}
             {#each plan.others as payment (arrowKey(payment.from, payment.to))}
-              <div class="item" transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
+              <div class="item" data-row="arrow:{arrowKey(payment.from, payment.to)}" transition:slide={moving} animate:flip={moving}>{@render paymentRow(payment)}</div>
             {/each}
           {/if}
         {/if}
@@ -788,7 +840,7 @@
           <p class="empty dim">{focus && party.debts.length ? `${name(focus, true)} ${focus === party.me ? 'have' : 'has'} nothing to settle.` : 'Nobody owes anybody anything.'}</p>
         {/if}
         {#if party.plan.payments.some((p) => p.amountPaid)}
-          <div class="choices"><button class="chip" onclick={shareSummary}>Share summary</button></div>
+          <div class="choices"><button class="chip" onclick={shareSummary}><Icon name="share" /> Share summary</button></div>
         {/if}
         {#if party.settlements.length}
           <button class="more past" onclick={() => { select('history'); query = ''; filter = { ...everything, kind: 'payment' }; }}>See past payments</button>
@@ -798,15 +850,7 @@
     </div>
 
     <div class="toasts"><Toast message={toast} onact={act} /></div>
-    <div class="bar">
-      <div class="tabs" role="group" aria-label="View">
-        <span class="marker" style:transform="translateX({tabs.findIndex(([key]) => key === tab) * 100}%)"></span>
-        {#each tabs as [key, label] (key)}
-          <button aria-pressed={tab === key} onclick={() => select(key)}>{label}</button>
-        {/each}
-      </div>
-      <button class="add" aria-label="Add expense or payment" style:background={css(me)} style:color={textOn(me)} onclick={() => add()}></button>
-    </div>
+    {#if !wide.current}{@render bar()}{/if}
   </main>
 
   {#if sheet?.kind === 'expense'}
@@ -935,4 +979,35 @@
   .add:active { scale: 0.9; }
   .add::before, .add::after { content: ''; position: absolute; left: 21px; right: 21px; top: 31.5px; height: 3px; border-radius: 2px; background: currentColor; }
   .add::after { rotate: 90deg; }
+  .add :global(svg) { display: none; }
+  .find { position: relative; }
+  .find input { padding-left: 42px; }
+  .lens { position: absolute; left: 14px; top: 9px; color: var(--dim); pointer-events: none; }
+  @media (hover: hover) {
+    .item .row { position: relative; z-index: 0; }
+    .item .row::after { content: ''; position: absolute; z-index: -1; inset: 0 -8px; border-radius: var(--box); transition: background-color var(--quick); }
+    .item .row:hover::after { background: var(--fill); }
+    .tabs button:hover { color: var(--ink); }
+  }
+  /* The balance and graph stay on the left, with everything else beside them. */
+  @media (min-width: 900px) {
+    .party-page {
+      display: grid; grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px;
+      max-width: 1120px; padding: 24px 32px 0;
+    }
+    header, .notices { grid-column: 1 / -1; }
+    .left { grid-area: 3 / 1 / 5 / 2; padding-top: 12px; }
+    .big { font-size: min(60px, 400px / var(--length) / 0.53); line-height: 1.2; }
+    .bar { grid-area: 3 / 2; align-items: center; gap: 20px; margin: 12px 0 8px; padding: 0; background: none; }
+    .tabs { margin: 0; border-bottom: 1px solid var(--line); }
+    .tabs button { font-size: 16px; }
+    .marker { inset: auto auto -1px 0; }
+    .marker::before { border-radius: 3px 3px 0 0; }
+    .list { grid-area: 4 / 2; scrollbar-width: thin; }
+    .add { width: auto; height: 48px; margin: 0; padding: 0 20px 0 16px; border-radius: var(--pill); font-weight: 700; white-space: nowrap; }
+    .add::before, .add::after { content: none; }
+    .add :global(svg) { display: inline; }
+    .add:active { scale: 0.96; }
+    .toasts { inset: auto 32px 28px calc(50% + 32px); }
+  }
 </style>

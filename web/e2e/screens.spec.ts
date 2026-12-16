@@ -415,3 +415,17 @@ test('the amount is filled in from the payments or the split', async ({ page, br
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Dinner' })).toContainText('₹300');
 });
+
+test('the landing page has a graph to try, until there is a party', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Untangle it' }).click();
+  await expect(page.getByText('Two payments settle it all.')).toBeVisible();
+  await page.getByRole('button', { name: 'Pay up' }).click();
+  await expect(page.getByText('All settled.')).toBeVisible();
+  await page.getByRole('button', { name: 'Make a mess again' }).click();
+  await expect(page.getByText('Four friends, five debts.')).toBeVisible();
+  await createParty(page);
+  await page.getByRole('button', { name: 'All parties' }).click();
+  await expect(page.getByRole('button', { name: /Goa weekend/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Untangle it' })).toHaveCount(0);
+});

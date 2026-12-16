@@ -16,6 +16,8 @@ export interface KnownParty {
   deleteOn?: string | undefined;
   /** What its person was owed, or owed if negative, when this device last had it open. */
   balance?: { amount: number; currency: Currency };
+  /** Who this device belongs to there. */
+  me?: { name: string; colour: number };
 }
 
 const WARNING_DAYS = 14;
@@ -75,8 +77,8 @@ export function rememberParty(party: KnownParty): void {
   void keepStorage();
 }
 
-export function rememberBalance(id: string, amount: number, currency: Currency): void {
-  save(knownParties().map((party) => (party.id === id ? { ...party, balance: { amount, currency } } : party)));
+export function rememberBalance(id: string, amount: number, currency: Currency, me: { name: string; colour: number }): void {
+  save(knownParties().map((party) => (party.id === id ? { ...party, balance: { amount, currency }, me } : party)));
 }
 
 export function forgetParty(id: string): void {
